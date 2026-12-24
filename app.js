@@ -7,11 +7,16 @@
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const storageKey='knightline.game.v1', prefKey='knightline.prefs.v1';
   const defaults={mode:'bot',level:'Medium',side:'w',time:10};
-  const prefs={theme:'sage',coords:true,dots:true,badges:true};
+  const prefs={theme:'classic',bar:'auto',coords:true,dots:true,badges:true};
   const read=key=>{try {return JSON.parse(localStorage.getItem(key))} catch {return null}};
   const write=(key,value)=>{try {localStorage.setItem(key,JSON.stringify(value))} catch {}};
   Object.assign(prefs,read(prefKey));
   document.documentElement.dataset.theme=prefs.theme;
+  const narrow=matchMedia('(max-width:860px)');
+  function placeBar() {
+    document.documentElement.dataset.bar=prefs.bar==='auto' ? (narrow.matches?'top':'left') : prefs.bar;
+    if(frames?.length) updateAnalysis();
+  }
   let config,frames,view,flipped,result,clock,anchor,date;
   let selected=null,press=null,hint=false,focusSquare=R.index('e2'),toastTimer;
   let worker=null,job=null,serial=0,botTimer=null,noWorker=false;
@@ -20,7 +25,7 @@
   const isBot=()=>!result && last().state.turn===botSide();
   const canPlay=()=>atEnd() && !result && !isBot();
   const canUndo=()=>frames.length>(botSide()==='w'?2:1);
-  const playerName=side=>config.mode==='local'?C.color(side):side===config.side?'You':'Computer';
+  const playerName=side=>config.mode==='local'?C.color(side):side===config.side?'You':'Opponent';
   const facing=index=>flipped?63-index:index;
   const point=i=>({x:facing(i)%8,y:facing(i)>>3});
   const today=()=>new Date().toLocaleDateString('sv-SE').replaceAll('-','.');
@@ -282,11 +287,18 @@
   function renderOverlay() {
     const f=showing();
     overlay.replaceChildren();
+    for(const s of board.querySelectorAll('.error-move')) s.classList.remove('error-move');
+    if(f.move && prefs.badges && ['Mistake','Blunder'].includes(f.grade)) {
+      squares[f.move.to].classList.add('error-move');
+      squares[f.move.from].classList.add('error-move');
+    }
     if(f.move && f.grade && prefs.badges && !hint && selected===null) {
       const {x,y}=point(f.move.to);
       overlay.innerHTML=badge(f.grade);
       overlay.firstChild.style.left=(x+1)*12.5+'%';
       overlay.firstChild.style.top=y*12.5+'%';
+      if(x===7) overlay.firstChild.classList.add('at-edge');
+      if(y===0) overlay.firstChild.classList.add('at-top');
     }
     $('hint').classList.toggle('on',hint);
     if(hint && f.analysis?.best) {
@@ -320,7 +332,7 @@
       else if(active && bot) status='Thinking…';
       const portrait=bot || (config.mode==='local' && side==='b')?'bot':'player';
       area.innerHTML=avatar(portrait)+'<div class="player-info"><strong>'+playerName(side)+'</strong>'+
-        (bot?'<span class="level">'+config.level+'</span>':'')+
+        (bot?'<span class="sr">Computer · '+config.level+'</span>':'')+
         (active && !status?'<span class="turn" aria-label="To move"></span>':'')+
         (status?'<span class="status '+(status==='Check'?'check':'')+'">'+status+'</span>':'')+
         (ownGrade?'<span class="own-mark">'+badge(ownGrade)+ownGrade+'</span>':'')+
@@ -352,8 +364,10 @@
     evaluation.classList.toggle('flipped',flipped);
     evaluation.classList.toggle('negative',score<0);
     const share=shown?.mate!=null ? (score>0?100:0) : 50+46*Math.tanh(score/520);
-    $('evalFill').style.height=share+'%';
-    $('evalValue').textContent=!a && view?'…':C.scoreText(shown,true);
+    evaluation.style.setProperty('--share',share+'%');
+    const wide=document.documentElement.dataset.bar==='top';
+    const formatted=wide && shown && shown.mate==null ? (score/100).toFixed(2) : C.scoreText(shown,true);
+    $('evalValue').textContent=!a && view?'…':formatted;
     const label=frame.result?.winner?C.color(frame.result.winner)+' wins by checkmate':
       view && !a?'Evaluating':score===0?'Equal position':(score>0?'White':'Black')+' ahead · '+C.scoreText(shown);
     evaluation.title=label;
@@ -589,15 +603,17 @@
     $('cancel').onclick=()=>modal.close();
   };
   $('settings').onclick=()=>{
-    dialog('Settings','<div class="field"><label for="theme">Board color</label><select id="theme"><option value="sage">Sage</option><option value="coast">Coast</option><option value="walnut">Walnut</option></select></div>'+
+    dialog('Settings','<div class="field"><label for="theme">Board color</label><select id="theme"><option value="classic">Classic green</option><option value="sage">Sage</option><option value="coast">Coast</option><option value="walnut">Walnut</option></select></div>'+
+      '<div class="field"><label for="bar">Evaluation bar</label><select id="bar"><option value="auto">Auto · top on small screens</option><option value="top">Above the board</option><option value="left">Left of the board</option></select></div>'+
       [['coords','Board coordinates'],['dots','Legal move dots'],['badges','Move ratings on the board']].map(([id,label])=>
         '<label class="toggle"><input type="checkbox" id="'+id+'" '+(prefs[id]?'checked':'')+'>'+label+'</label>').join('')+
       '<button id="done" class="primary">Done</button>');
     $('theme').value=prefs.theme;
+    $('bar').value=prefs.bar;
     for(const el of modal.querySelectorAll('select,input')) el.onchange=()=>{
       prefs[el.id]=el.type==='checkbox'?el.checked:el.value;
       document.documentElement.dataset.theme=prefs.theme;
-      write(prefKey,prefs); renderBoard();
+      write(prefKey,prefs); renderBoard(); placeBar();
     };
     $('done').onclick=()=>modal.close();
   };
@@ -623,6 +639,8 @@
     $('understood').onclick=()=>modal.close();
   };
 
+  narrow.addEventListener('change',placeBar);
+  placeBar();
   const save=read(storageKey);
   try { reset(save?.config||defaults,save); }
   catch(error) { if(!save) throw error; reset(defaults); }

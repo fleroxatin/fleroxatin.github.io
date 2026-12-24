@@ -27,37 +27,40 @@ globalThis.Art = (() => {
     return '<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="'+(id==='star'?'currentColor':'none')+'" stroke="currentColor" stroke-width="'+(id==='check'?3.4:2)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[id]+'"/></svg>';
   }
 
-  const base = '<path d="M23 75h54l8 10v5H15v-5z"/><path class="shade" d="M19 85h62l1 3H18z"/><path class="detail" d="M24 76h52"/>';
+  // The uploaded board has 87.5px squares. Keep its proportions at any zoom.
+  const base='<path d="M19 79c0-10 1-13 10-14.3Q43.8 63 58.6 64.7c9 1.3 10 4.3 10 14.3Z"/>'+
+    '<path class="glint" d="M20 77q0-10 8-11 18-2 32 .2 5 1 6 5c-9-5-38-5-46 0Z"/>'+
+    '<path class="shade" d="M23 77.8h44.4q0-8-4-9 1 3-1 7H24Z"/>';
   const shapes = {
-    p: '<path d="M21 89v-6q1-6 11-12 10-7 10-19h-6a4 4 0 0 1 0-8h5a15 15 0 1 1 18 0h5a4 4 0 0 1 0 8h-6q0 12 10 19 10 6 11 12v6Z"/>'+
-      '<path class="shade" d="M54 17q13 17-10 27h12Q72 30 54 17M46 54q7 18 14 22 6 4 6 8H23v3h54q0-7-5-11-15-10-16-22Z"/>'+
-      '<path class="detail" d="M37 52h26"/>',
-    r:'<path d="M20 16h13v10h10V16h14v10h10V16h13v22l-9 7 2 24 5 6H22l5-6 2-24-9-7Z"/>'+
-      '<path class="shade" d="M58 45h11l2 25H60zM22 36h56l-8 7H30z"/>'+
-      '<path class="detail" d="M23 37h54M29 45h42M27 68h46"/>'+base,
-    n:'<path d="M22 76c1-13 12-18 19-25q7-6 7-14-4 8-16 10l-10 9q-5 3-10-3l-3-6 16-25 10-5-1-10q8 1 13 8c22 1 36 17 33 43l-3 18Z"/>'+
-      '<path class="shade" d="M46 17c20 7 27 30 17 57h12c7-31-1-54-29-57M49 37Q54 56 30 66q12-9 16-15z"/>'+
-      '<path class="detail" d="M54 23q18 13 11 39M15 46l1-2"/><path class="eye" d="M27 30q4-6 10-5-3 7-10 5Z"/>'+base,
-    b:'<circle cx="50" cy="14" r="7"/><path d="M33 58c-18-14 5-31 17-39l8 6-11 16 16-11q20 17 4 28l-1 8q1 5 10 10H24q9-5 10-10Z"/>'+
-      '<path class="shade" d="M64 34q3 19-14 24l3 8 6 8h12q-9-6-6-16 12-7-1-24Z"/>'+
-      '<path class="detail" d="M32 58h36M33 66h34"/>'+base,
-    q:'<path d="M13 28 31 48l-2-29 14 24 7-31 7 31 14-24-2 29 18-20-14 33-3 8 7 7H23l7-7-3-8Z"/>'+
-      '<path class="shade" d="m81 40-9 21-4 8 5 5H59l7-15Z"/>'+
-      '<path class="detail" d="M28 61q22-6 44 0M31 68q19-4 38 0"/>'+
-      '<circle cx="13" cy="27" r="5.5"/><circle cx="29" cy="18" r="5.5"/><circle cx="50" cy="12" r="5.5"/><circle cx="71" cy="18" r="5.5"/><circle cx="87" cy="27" r="5.5"/>'+base,
-    k:'<path d="M46 28V19h-8v-7h8V5h8v7h8v7h-8v9Z"/>'+
-      '<path d="M50 43c-3-9-10-15-18-15-17-1-23 15-12 27l9 9v6l-6 6h54l-6-6v-6l9-9c11-12 5-28-12-27-8 0-15 6-18 15Z"/>'+
-      '<path class="shade" d="M72 31q9 14-14 28l1 9 4 6h10l-4-5v-6q26-24 3-32Z"/>'+
-      '<path class="detail" d="M30 63q20-7 40 0M30 70q20-6 40 0M50 40v12"/>'+base
+    p:'<path d="M21.5 78.7c.2-8 2.6-11.6 8.2-15.1 5.2-3.3 7.2-8.3 8.3-14.3h-5.4c-2.8 0-2.6-4.2.8-6.3l4.8-2.6a11.3 11.3 0 1 1 11.2 0l4.8 2.6c3.4 2.1 3.6 6.3.8 6.3h-5.4c1.1 6 3.1 11 8.3 14.3 5.6 3.5 8 7.1 8.2 15.1Z"/>'+
+      '<path class="shade" d="M46 22q9 10-1 18l5 4 3 1-6-5q14-9-1-18M36 47h19q1 1-1 1h-6q2 12 9 16 7 4 8 13.5H23l.3-2.4h32.3q-.2-6-5-10-6-6-7.8-16.5H34Z"/>'+
+      '<path class="glint" d="M34 31q1-10 13-9-9 1-13 9M23 75q1-7 8-11 6-4 9-14 0 12-7 16-6 3-10 9Z"/>',
+    r:'<path d="M26.5 66 30 34h27.5L61 66Z"/>'+
+      '<path class="shade" d="M30.5 36h26l3.2 28-5-.6q-2-23-24.2-27.4Z"/>'+
+      '<path d="m23 19 1 12q.2 6 6 5l8-.4q5.8-.5 11.6 0l8 .4q5.8 1 6-5l1-12q-4-2-9.7-2l-1.6 8H50l-.8-9a38 38 0 0 0-10.8 0l-.8 9h-3.3l-1.6-8Q27 17 23 19Z"/>'+
+      '<path class="shade" d="M62.9 20 62 30q0 5-5 5l-26-.4Q58 33 59 30l1-11Z"/>'+
+      '<path class="glint" d="m25 20 6-1 1 4-5-1v9ZM40 17h8v2h-6l-2 4Z"/>'+base,
+    n:'<path d="M27 66c2-8 6-12 12-17 4-3 6-7 5-11-3 5-9 7-13 7l-5 6q-2 3-7 0l-4-3q-3-2 0-7l8-12 3-8q2-3 5-4l2-6q1-3 4 0l5 5c12 1 21 9 25 20 3 10 1 21-2 30Z"/>'+
+      '<path class="shade" d="M49 19c23 9 21 29 15 45l-14-1c15-19 6-36-1-44ZM43 49q5-6 0-14l-1 4q-5 4-10 5 10 1 13-4Z"/>'+
+      '<path class="eye" d="M31 30q1-4 5-5c2 3-1 5-5 5Z"/>'+
+      '<path class="glint" d="m16 44 9-14 3-8 4-3 3-7-1 8q-5 2-6 9Z"/>'+base,
+    b:'<path d="M29 65C17 54 19 37 36 21q2-2 1-3a6.3 6.3 0 1 1 10.2-1.6Q38 31 39 46h6q0-13 6-22c14 13 16 31 6 41Z"/>'+
+      '<path class="shade" d="M52 27q18 20 4 37H40Q63 53 52 27M44 10q1 5-3 13l-4 16q1-12 9-24Z"/>'+
+      '<path class="glint" d="M24 52q-4-14 15-32-13 16-15 32Z"/>'+base,
+    q:'<path d="M27 66 15 38a6.4 6.4 0 1 1 8-4l8.6 9.5-1-20.5a7.2 7.2 0 1 1 7.2.2l6 18.2 6-18.2a7.2 7.2 0 1 1 7.2-.2l-1 20.5 8.6-9.5a6.4 6.4 0 1 1 8 4l-12 28Z"/>'+
+      '<path class="shade" d="M70 26q6 8-1 11L55 55l1-9 10-12q-3-6 4-8ZM70 40 60 64l-18-1q17-3 28-23M53 12q9 3 0 10l-6 15 4-15q-5-5 2-10Z"/>'+
+      '<path class="glint" d="M30 17q1-7 9-5-6 0-9 5M17 39l3 1 8 22Z"/>'+base,
+    k:'<path fill-rule="evenodd" d="M26 66 14 54C1 40 13 20 33 26l6 2v-5h-6v-9h6V8h9.5v6h6v9h-6v5l6-2C74.5 20 86.5 40 73.5 54l-12 12Zm11-24q-8-7-13-1-3 4 11 13h2Zm13.5 0v12h2q14-9 11-13-5-6-13 1Z"/>'+
+      '<path class="shade" d="M72 32q11 12-3 24l-9 8-10-1q30-17 22-31M32 36q7 1 7 7v9l-1-11Z"/>'+
+      '<path class="glint" d="M12 46q-3-19 16-20-15 3-16 20M40 10h7v2h-5v9h-2Z"/>'+base
   };
   function piece(code) {
-    return '<svg aria-hidden="true" viewBox="0 0 100 100" class="piece '+(code===code.toUpperCase()?'ivory':'ebony')+'">'+shapes[code.toLowerCase()]+'</svg>';
+    return '<svg aria-hidden="true" viewBox="0 0 87.5 87.5" class="piece '+(code===code.toUpperCase()?'ivory':'ebony')+'">'+shapes[code.toLowerCase()]+'</svg>';
   }
 
   const avatars = {
-    bot: '<rect width="64" height="64" fill="#aaa0ea"/><path fill="#877dce" d="M0 47L64 15v49H0Z"/><path fill="#f6f2ff" d="m51 5 1.6 5.4L58 12l-5.4 1.7L51 19l-1.7-5.3L44 12l5.3-1.6ZM8 12l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/>'+
-      '<g stroke="#282441" stroke-width="3"><path d="M32 13v9"/><circle fill="#fff" cx="32" cy="10" r="4"/><rect fill="#d3c9ff" x="4" y="30" width="56" height="14" rx="5"/><rect fill="#f7f7fe" x="9" y="19" width="46" height="36" rx="14"/></g><rect x="15" y="26" width="34" height="22" fill="#2b2945" rx="10"/><path stroke="#89fddd" stroke-width="5" stroke-linecap="round" d="M25 35v4m14-4v4"/>',
-    player:'<rect width="64" height="64" fill="#ffe0a1"/><circle fill="#fff5cd" cx="43" cy="20" r="12"/><path fill="#dda567" d="M0 35 23 11l33 39H0Z"/><path fill="#fff2d4" d="m11 24 12-13 14 17-10-5-4 3-5-5Z"/><path fill="#79a88d" d="M0 25 27 43 64 22v42H0Z"/><path fill="#37776a" d="M0 35q29 6 64 26v3H0Z"/><path fill="#1f4c48" d="M0 63q52-18 64-21v22H0Z"/><path fill="#1e4745" d="m52 24-6 15h3l-6 10h18l-6-10h3Zm-12 9-5 12h2l-5 9h16l-5-9h2Z"/>'
+    bot: '<rect width="64" height="64" fill="#494744"/><path fill="#272522" d="M7 59q0-12 5-14l12-5v-5q-4-4-4-13Q20 8 32 8t12 14q0 9-4 13v5l12 5q5 2 5 14Z"/>',
+    player: '<rect width="64" height="64" fill="#e9e8e6"/><path fill="#949391" d="M15 55q0-8 7-11 5-3 6-14h-5q-3-5 5-8a8 8 0 1 1 8 0q8 3 5 8h-5q1 11 6 14 7 3 7 11-14 4-34 0Z"/><path fill="#bdbcb9" d="M25 17q-1-9 8-9 6 5 0 13l4 6H26l4-5q-5-2-5-5Zm4 14h3q2 17-14 19l8-9Z"/>'
   };
   const avatar = id => '<svg class="avatar" viewBox="0 0 64 64" aria-hidden="true">'+avatars[id]+'</svg>';
   return {piece,icon,avatar};
