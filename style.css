@@ -102,7 +102,33 @@ main { margin-block:max(9px, (100svh - var(--bar-h) - var(--head) - var(--size) 
 aside { width:var(--side); display:flex; flex-direction:column; gap:clamp(8px,1.4vh,13px); min-width:0; height:calc(var(--size) + var(--bar-h) + var(--row) * 2); --col:clamp(39px,3.7vw,52px); --in:clamp(16px,1.6vw,24px) }
 .panel,.controls { background:var(--panel); border:1px solid #ffffff0c; border-radius:14px }
 .panel { flex:1; display:flex; flex-direction:column; min-height:0; overflow:hidden }
-.ratings { padding:0 var(--in) clamp(12px,2vh,21px) }
+.ratings { --rh:clamp(25px,min(4vh,calc(var(--size) * .056)),44px); padding:0 var(--in) clamp(8px,1.4vh,14px) }
+#ratingGroups { display:grid; grid-template-columns:repeat(3,1fr); gap:3px; padding:3px; background:#1c1b19; border-radius:8px; margin:0 0 8px }
+#ratingGroups button { position:relative; font-size:12px; height:27px; color:#bab8b4; font-weight:600; border-radius:5px }
+#ratingGroups button:hover { color:#fff }
+#ratingGroups button[aria-pressed="true"] { background:#464440; color:#fff; box-shadow:0 1px 2px #0003 }
+.indicator { position:absolute; right:6px; width:5px; height:5px; border-radius:100%; background:var(--mint) }
+#ratingGroups [aria-pressed="true"] .indicator { display:none }
+#counts,.rating-page { height:calc(var(--rh) * 9) }
+.rating-page[data-page="Extreme"] { display:grid; grid-template-rows:repeat(5,1fr) auto }
+.rating-page[data-page="Extreme"] .rating-row { height:auto }
+.rating-page[data-page="Extreme"] .badge { --b:min(34px,calc(var(--rh) * 1.07)) }
+.extreme-info { border-top:1px solid var(--line); margin-top:6px; padding:9px 0 0; display:grid; gap:3px; color:#c4c2be; font-size:12px; line-height:1.32 }
+.extreme-info strong { color:#f3f2f0; font-size:13px }
+#example { width:fit-content; padding:5px 0; color:var(--mint); font-weight:650; gap:4px }
+#example .icon { width:13px; height:13px }
+#example:hover { text-decoration:underline; background:none }
+.rating-section { font-size:13px; letter-spacing:.04em; color:var(--mint); margin:18px 0 0; padding-top:14px; border-top:1px solid var(--line) }
+#exampleBoard { display:grid; grid-template-columns:repeat(8,1fr); border-radius:5px; overflow:hidden; width:min(100%,50svh); margin:0 auto 16px }
+.mini-sq { position:relative; background:var(--light); aspect-ratio:1 }
+.mini-sq.dark { background:var(--dark) }
+.mini-sq.last { background:#dcdb70 }
+.mini-sq.error-move { background:#e49745 }
+.mini-sq .piece { position:absolute; inset:0; width:100%; height:100% }
+.mini-sq .badge { --b:clamp(17px,3svh,22px); position:absolute; top:-4%; right:0; z-index:1; box-shadow:0 1px 4px #0006 }
+#exampleSteps button { height:38px }
+#exampleText { margin:13px 0 0; min-height:4.8em }
+@media (min-width:861px) { aside { container-type:size } }
 .ratings-head,.rating-row,.history-head { display:flex; align-items:center }
 .ratings-head { height:clamp(48px,7.1vh,72px) }
 h2 { font-size:17px; font-weight:650; letter-spacing:-.35px; gap:10px }
@@ -114,17 +140,19 @@ h2 .icon { color:var(--mint); width:21px }
 .ratings-head .piece { width:24px; stroke-width:5 }
 .ratings-head .piece.ebony { stroke:#a1a6a9; fill:#1b1c1f; stroke-width:4 }
 .ratings-head .shade,.ratings-head .piece .detail { display:none }
-.rating-row { height:clamp(26px, min(4.05vh,calc(var(--size) * .058)),45px); font-size:14px; font-weight:500; color:#e0e2e4 }
+.rating-row { height:var(--rh); font-size:14px; font-weight:500; color:#e0e2e4 }
 .rating-row .badge { margin-right:11px }
 .count { font-size:15px; font-weight:600; color:#888e95; font-variant-numeric:tabular-nums }
 .count:first-of-type { margin-left:auto }
 .count.played { color:#fff }
-.badge { --b:clamp(21px,2.8vh,26px); display:inline-flex; flex:none; align-items:center; justify-content:center; border-radius:100%; background:var(--tone); color:#fff; width:var(--b); height:var(--b); font:800 calc(var(--b) * .66)/1 Arial,sans-serif; letter-spacing:-.05em; padding-right:.04em }
+.badge { --b:clamp(21px,2.8vh,26px); display:inline-flex; flex:none; align-items:center; justify-content:center; border-radius:100%; background:var(--tone); color:white; width:var(--b); height:var(--b); box-shadow:0 1px 0 #ffffff22,inset 0 -1px 0 #0002 }
+.badge .mark-art { display:block; width:100%; height:100%; filter:drop-shadow(0 calc(var(--b) * .036) 0 #0003); pointer-events:none }
+.badge[aria-label="Catastrophic"] { outline:1px solid #ffffff38 }
+.definition .badge { --b:30px }
 .badge .icon { height:67%; width:67% }
 #overlay .badge { --b:clamp(21px,calc(var(--size) / 17),48px); --move-x:-75%; --move-y:-31%; transform:translate(var(--move-x),var(--move-y)); position:absolute; border:0; box-shadow:0 1px 4px #211c1940; animation:pop .19s ease-out; font-weight:900; letter-spacing:-.06em; font-size:calc(var(--b) * .69) }
 #overlay .badge.at-edge { --move-x:-95% }
 #overlay .badge.at-top { --move-y:4% }
-.badge[aria-label="Blunder"] { background:#db3948 }
 #board .sq.error-move:not(.selected) { background:#e49745 }
 #board .sq.dark.error-move:not(.selected) { background:#c47d38 }
 #board .sq.error-move .coord { color:#fff2ce }
@@ -185,7 +213,7 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--mint) }
   aside { gap:9px }
   .ratings { padding-bottom:8px }
   .ratings-head,.history-head { min-height:36px; height:40px }
-  .rating-row { height:25px }
+  .ratings { --rh:24px }
   .controls { height:52px }
   .empty svg { display:none }
 }
@@ -202,7 +230,7 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--mint) }
   .panel { flex:auto }
   .controls { order:-1; height:59px }
   .game-actions { order:-2; min-height:40px }
-  .rating-row { height:32px }
+  .ratings { --rh:32px }
   .ratings-head { height:53px }
   .history { flex:none; height:264px }
   .history-head { min-height:47px }
@@ -253,6 +281,16 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--mint) }
   :root[data-bar="top"] aside { align-self:center }
   :root[data-bar="top"] #boardFrame { width:100% }
   :root[data-bar="top"] #overlay .badge.at-edge { --move-x:-101% }
+}
+@container (max-height:640px) {
+  .ratings { --rh:24px; padding-bottom:8px }
+  .ratings .ratings-head { height:39px }
+  .rating-row .badge { --b:20px }
+  .history-head { min-height:36px }
+  .playback { height:38px }
+  .game-actions { height:38px }
+  .controls { height:52px }
+  .extreme-info span { display:none }
 }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { transition:none!important; animation:none!important }

@@ -38,15 +38,14 @@
     toastTimer=setTimeout(()=>$('toast').hidden=true,2300);
   }
   function badge(label) {
-    if(!label) return '';
+    if(!Object.hasOwn(C.ratings,label)) return '';
     const [mark,tone]=C.ratings[label];
-    return '<i class="badge" style="--tone:'+tone+'" title="'+label+'" aria-label="'+label+'">'+
-      (mark.match(/^[a-z]+$/)?icon(mark):mark)+'</i>';
+    return '<i class="badge" style="--tone:'+tone+'" title="'+label+'" aria-label="'+label+'">'+Marks.svg(mark)+'</i>';
   }
 
   function record() {
     write(storageKey,{
-      config,flipped,date,result,clock,
+      config,flipped,date,result,clock,ratingVersion:2,
       game:frames.map((f,i)=>({uci:f.uci,clocks:f.clocks,grade:f.grade,
         analysis:!f.analysis?null : i>=frames.length-3 ? f.analysis : {...f.analysis,lines:[]}}))
     });
@@ -68,7 +67,13 @@
         }
         last().clocks=item.clocks;
         last().analysis=item.analysis;
-        last().grade=item.grade;
+        last().grade=Object.hasOwn(C.ratings,item.grade) ? item.grade : null;
+        if(i && save.ratingVersion!==2) {
+          const previous=frames[i-1];
+          if(previous.analysis?.lines?.length || C.groups.Extreme.includes(C.grade(previous,last()))) {
+            last().grade=C.grade(previous,last()) || last().grade;
+          }
+        }
       }
       clock=save.clock;
       if(!last().analysis?.lines?.length && !last().result) last().analysis=null;
@@ -288,7 +293,7 @@
     const f=showing();
     overlay.replaceChildren();
     for(const s of board.querySelectorAll('.error-move')) s.classList.remove('error-move');
-    if(f.move && prefs.badges && ['Mistake','Blunder'].includes(f.grade)) {
+    if(f.move && prefs.badges && C.errors.has(f.grade)) {
       squares[f.move.to].classList.add('error-move');
       squares[f.move.from].classList.add('error-move');
     }
@@ -344,8 +349,30 @@
 
   $('whiteIcon').innerHTML=piece('P');
   $('blackIcon').innerHTML=piece('p');
-  $('counts').innerHTML=Object.keys(C.ratings).map(label=>
-    '<div class="rating-row">'+badge(label)+label+'<b class="count" id="w'+label+'">0</b><b class="count" id="b'+label+'">0</b></div>').join('');
+  const categories=Object.keys(C.groups);
+  let category='Standard', lastExtreme=null;
+  $('ratingGroups').innerHTML=categories.map(group=>
+    '<button data-group="'+group+'" aria-controls="counts">'+group+'<span class="indicator" hidden></span></button>'
+  ).join('');
+  $('counts').innerHTML=categories.map(group=>
+    '<div class="rating-page" data-page="'+group+'">'+C.groups[group].map(label=>
+      '<div class="rating-row" title="'+C.ratings[label][2]+'">'+badge(label)+label+
+      '<b class="count" data-count="w'+label+'">0</b><b class="count" data-count="b'+label+'">0</b></div>'
+    ).join('')+(group==='Extreme'?
+      '<div class="extreme-info"><strong>Every legal reply is checkmate.</strong><span>The grade depends on what you gave up.</span>'+
+      '<button id="example">See an Extinction example '+icon('next')+'</button></div>':'')+'</div>'
+  ).join('');
+  function switchRatings(group) {
+    category=group;
+    for(const b of $('ratingGroups').children) b.setAttribute('aria-pressed',b.dataset.group===group);
+    for(const page of $('counts').children) page.hidden=page.dataset.page!==group;
+  }
+  $('ratingGroups').onclick=e=>{
+    const button=e.target.closest('button');
+    if(button) switchRatings(button.dataset.group);
+  };
+  switchRatings(category);
+
   function updateAnalysis() {
     const frame=showing();
     const a=frame.analysis;
@@ -355,9 +382,18 @@
       if(f.grade) counts[id]=(counts[id]||0)+1;
     }
     for(const counter of $('counts').querySelectorAll('.count')) {
-      counter.textContent=counts[counter.id]||0;
-      counter.classList.toggle('played',!!counts[counter.id]);
+      const total=counts[counter.dataset.count]||0;
+      counter.textContent=total;
+      counter.classList.toggle('played',!!total);
     }
+    for(const b of $('ratingGroups').children) {
+      const labels=C.groups[b.dataset.group];
+      b.querySelector('.indicator').hidden=!labels.some(l=>counts['w'+l] || counts['b'+l]);
+    }
+    // Keep an extreme mark visible when the opponent immediately delivers mate.
+    const extreme=[frame,frames[view-1]].find(f=>C.groups.Extreme.includes(f?.grade));
+    if(extreme && extreme!==lastExtreme) switchRatings('Extreme');
+    lastExtreme=extreme;
     const evaluation=$('evaluation');
     const shown=view===0 ? {score:0,mate:null} : a || frames[view-1]?.analysis;
     const score=shown?.score||0;
@@ -413,7 +449,7 @@
       const j=botSide() && view>1 && frame.state.turn===config.side ? view-1 : view;
       const f=frames[j], prev=frames[j-1];
       const best=C.byUci(prev,prev.analysis?.best);
-      const corrective=['Inaccuracy','Mistake','Blunder'].includes(f.grade);
+      const corrective=C.improvements.has(f.grade);
       htmlFeedback=badge(f.grade)+'<span>'+f.san+' · '+(f.book||f.grade||'Analyzing…')+'</span>';
       if(corrective && best && prev.analysis.best!==f.uci) htmlFeedback+='<button id="better">Try '+R.san(prev.state,best,prev.legal)+'</button>';
     }
@@ -617,10 +653,51 @@
     };
     $('done').onclick=()=>modal.close();
   };
+  // A legal miniature where a single queen move reverses mate in one.
+  // These positions are separate from the player's timers, history and saved game.
+  $('example').onclick=()=>{
+    const start=R.parse('3Q4/8/8/4N3/8/6pk/8/6BK w - - 0 40');
+    const step=(state,uci)=>{
+      const m=R.legal(state).find(move=>R.uci(move)===uci);
+      return {state:R.play(state,m),m};
+    };
+    const mistake=step(start,'d8d4');
+    const examples=[
+      {state:start,button:'Start',text:'White can checkmate immediately. Compare the two queen moves.'},
+      {...mistake,button:'Qd4',label:'Extinction',text:'The queen blocks the black king’s last escape. Black has only one legal move, pushing the pawn to g2.'},
+      {...step(mistake.state,'g3g2'),button:'…g2#',label:'Best',text:'Black’s pawn checks the king. White cannot capture it or escape. Black had no choice but to win.'},
+      {...step(start,'d8h8'),button:'Qh8#',label:'Best',text:'From the starting position, Qh8 gives immediate checkmate. White wins instead.'}
+    ];
+    dialog('Extinction','<div id="exampleBoard" role="img"></div><div class="choices" id="exampleSteps">'+
+      examples.map((item,i)=>'<button data-step="'+i+'">'+item.button+'</button>').join('')+'</div><p id="exampleText"></p>');
+    function showExample(i) {
+      const {state,m,label,text}=examples[i];
+      const board=$('exampleBoard');
+      board.setAttribute('aria-label',examples[i].button+'. '+text);
+      board.innerHTML=state.board.map((p,n)=>{
+        const dark=((n>>3)+n)%2;
+        const changed=m && (m.from===n || m.to===n);
+        const active=changed ? (i===1?' error-move':' last'):'';
+        return '<div class="mini-sq'+(dark?' dark':'')+active+'">'+(p?piece(p):'')+
+          (n===m?.to?badge(label):'')+'</div>';
+      }).join('');
+      $('exampleText').textContent=text;
+      for(const b of $('exampleSteps').children) b.setAttribute('aria-pressed',+b.dataset.step===i);
+    }
+    $('exampleSteps').onclick=e=>{
+      const b=e.target.closest('button');
+      if(b) showExample(+b.dataset.step);
+    };
+    showExample(1);
+  };
   $('ratingHelp').onclick=()=>{
-    dialog('Move ratings','<p>Each move gets a mark. The two columns count White’s and Black’s moves up to the position you’re viewing.</p>'+
-      Object.entries(C.ratings).map(([label,[,,desc]])=>'<div class="definition">'+badge(label)+'<div><strong>'+label+'</strong> · '+desc+'</div></div>').join('')+
-      '<p>Knightline compares the position before and after a move with the strongest line it found. These estimates can change with search depth.</p>');
+    const order=[category,...categories.filter(group=>group!==category)];
+    dialog('Move ratings','<p>The columns count moves by White and Black up to the position you’re viewing. Select a move in the history to see its mark.</p>'+
+      order.map(group=>'<h3 class="rating-section">'+group+'</h3>'+
+        C.groups[group].map(label=>'<div class="definition">'+badge(label)+'<div><strong>'+label+'</strong> · '+C.ratings[label][2]+'</div></div>').join('')).join('')+
+      '<p>A possible mate is a blunder. Extreme grades require every legal reply to be checkmate. The game uses the highest grade that applies, based on the advantage you gave up.</p>'+
+      '<p>Knightline estimates the value of each position. Evaluations can change with search depth.</p>');
+    modal.scrollTop=0;
   };
   $('evaluation').onclick=()=>{
     const frame=showing(), a=frame.analysis, points=view===0?0:a?.score;

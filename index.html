@@ -7,12 +7,13 @@
   <meta name="description" content="Play chess against the computer or a friend on one board. Get a live evaluation and a rating for every move.">
   <title>Knightline · Play chess</title>
   <link rel="icon" href="knight.svg?v=3" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
   <script defer src="rules.js"></script>
   <script defer src="art.js?v=3"></script>
   <script defer src="openings.js"></script>
-  <script defer src="coach.js"></script>
-  <script defer src="app.js?v=3"></script>
+  <script defer src="marks.js?v=4"></script>
+  <script defer src="coach.js?v=4"></script>
+  <script defer src="app.js?v=4"></script>
 </head>
 <body>
   <h1 class="sr">Knightline</h1>
@@ -44,6 +45,7 @@
             <span id="whiteIcon" title="White" aria-label="White"></span>
             <span id="blackIcon" title="Black" aria-label="Black"></span>
           </div>
+          <div id="ratingGroups" role="group" aria-label="Rating groups"></div>
           <div id="counts"></div>
         </section>
         <section class="history">
