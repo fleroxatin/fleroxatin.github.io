@@ -7,7 +7,7 @@
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const storageKey='knightline.game.v1', prefKey='knightline.prefs.v1';
   const practice=new URLSearchParams(location.search).get('practice')==='en-passant';
-  const defaults={mode:'bot',level:'Medium',side:'w',time:10};
+  const defaults={mode:'bot',level:'Medium',side:'w',time:0};
   const prefs={theme:'classic',bar:'auto',coords:true,dots:true,badges:true,motion:null,nickname:''};
   const read=key=>{try {return JSON.parse(localStorage.getItem(key))} catch {return null}};
   const write=(key,value)=>{try {localStorage.setItem(key,JSON.stringify(value))} catch {}};
@@ -438,19 +438,42 @@
   ).join('');
   const counters=[...countsPanel.querySelectorAll('.count')];
   let lastMarkedCell;
+  // Keep the two pawn headers aligned with the counts on systems that
+  // reserve space for a scrollbar. Fit whole rows within the desktop panel.
+  const ratingsHost=countsPanel.parentElement;
+  function fitRatings() {
+    const width=countsPanel.offsetWidth-countsPanel.clientWidth;
+    ratingsHost.style.setProperty('--gutter',width+'px');
+    if(narrow.matches) {
+      countsPanel.style.removeProperty('--row-fit');
+      return;
+    }
+    const height=countsPanel.clientHeight;
+    if(!height) return;
+    const ideal=Math.max(29,Math.min(40,innerHeight*.044));
+    const step=height/Math.max(1,Math.round(height/ideal));
+    countsPanel.style.setProperty('--row-fit',step+'px');
+  }
+  fitRatings();
+  new ResizeObserver(fitRatings).observe(countsPanel);
   function showRating(frame) {
     const id=frame?.grade && C.other(frame.state.turn)+frame.grade;
     const cell=counters.find(el=>el.dataset.count===id);
     if(lastMarkedCell===cell) return;
     lastMarkedCell?.parentElement.classList.remove('recent');
     lastMarkedCell=cell;
-    if(!cell) return;
+    if(!cell) {
+      if(!view) countsPanel.scrollTop=0;
+      return;
+    }
     const row=cell.parentElement;
     row.classList.add('recent');
     // Only move the ratings scroll area. Keep the board in place on phones.
     const top=row.offsetTop, bottom=top+row.offsetHeight;
-    if(top<countsPanel.scrollTop || bottom>countsPanel.scrollTop+countsPanel.clientHeight) {
-      countsPanel.scrollTo({top:top-(countsPanel.clientHeight-row.offsetHeight)/2,
+    if(top<countsPanel.scrollTop-1 || bottom>countsPanel.scrollTop+countsPanel.clientHeight+1) {
+      const height=row.getBoundingClientRect().height;
+      const slots=Math.round(countsPanel.clientHeight/height);
+      countsPanel.scrollTo({top:top-Math.floor(slots/2)*height,
         behavior:motion()?'smooth':'instant'});
     }
   }

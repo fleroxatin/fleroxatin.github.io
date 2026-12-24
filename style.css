@@ -120,7 +120,12 @@ aside { width:var(--side); display:flex; flex-direction:column; gap:clamp(8px,1.
   overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#676560 #262522;
 }
 #counts:focus-visible { outline:2px solid var(--mint); outline-offset:-2px }
-#counts .rating-row { padding:0 var(--in); min-width:0 }
+#counts .rating-row { height:var(--row-fit,var(--rh)); padding:0 var(--in); min-width:0 }
+@media (min-width:861px) {
+  #counts { scroll-snap-type:y proximity }
+  #counts .rating-row { scroll-snap-align:start }
+  .ratings-head { padding-right:var(--gutter,0px) }
+}
 #counts .rating-row.recent { background:#3b4030; color:#f5ffe2; box-shadow:inset 3px 0 var(--mint) }
 #counts .rating-row.recent .played { color:#c6e994 }
 #counts .badge { --b:clamp(23px,calc(var(--rh) * .79),29px) }
