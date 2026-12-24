@@ -228,13 +228,16 @@ globalThis.PositionEditor=(()=>{
       replace({...draft,castle:el.checked?draft.castle|bit:draft.castle&~bit});
     };
     ep.onchange=()=>replace({...draft,ep:ep.value==='-'?-1:R.index(ep.value),halfmove:0});
+    $('setupRules').ontoggle=e=>{
+      if(e.currentTarget.open) e.currentTarget.scrollIntoView({block:'nearest'});
+    };
     function validated() {
       try {
         const state=R.setup(dirty?fen.value:R.fen(draft));
         if(dirty) replace(state);
         return state;
       } catch(err) {
-        report(err.message==='Expected a king of each color'?'Place one white king and one black king.':err.message,true);
+        report(err.message,true);
         return null;
       }
     }
@@ -249,6 +252,12 @@ globalThis.PositionEditor=(()=>{
       tab(value);
     });
     fen.oninput=()=>{dirty=true; report('Load FEN to preview the new position.');};
+    fen.onkeydown=e=>{
+      if(e.key==='Escape' && dirty) {
+        e.preventDefault(); e.stopPropagation();
+        fen.value=R.fen(draft); dirty=false; status();
+      }
+    };
     $('loadFen').onclick=()=>{ if(validated()) report('Position loaded.'); };
     $('copyFen').onclick=async()=>{
       if(!validated()) return;
