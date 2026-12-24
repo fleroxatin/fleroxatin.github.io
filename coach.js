@@ -28,12 +28,13 @@ globalThis.Coach = (() => {
     'Public Execution':['execution','#646467','You could force mate in two or more moves. Instead, every reply checkmates you.'],
     Extinction:['extinction','#a0a2a6','You had checkmate in one. You chose a move that makes every legal reply checkmate you.']
   };
-  const groups={
-    Standard:['Brilliant','Great','Best','Excellent','Good','Book','Inaccuracy','Mistake','Blunder','Checkmate'],
-    Special:['Perfect','Outstanding','Tricky','Fine','Dubious','Miss','Missed Win','Worst Move','Terrible'],
-    Extreme:['Disaster','Atrocious','Catastrophic','Public Execution','Extinction']
-  };
-  const errors=new Set(['Mistake','Blunder','Miss','Missed Win','Worst Move','Terrible',...groups.Extreme]);
+  const order=[
+    'Checkmate','Perfect','Outstanding','Brilliant','Great','Tricky','Best','Excellent','Good','Book','Fine',
+    'Dubious','Inaccuracy','Mistake','Miss','Missed Win','Worst Move','Terrible','Blunder',
+    'Disaster','Atrocious','Catastrophic','Public Execution','Extinction'
+  ];
+  const selfmates=new Set(['Disaster','Atrocious','Catastrophic','Public Execution','Extinction']);
+  const errors=new Set(['Mistake','Blunder','Miss','Missed Win','Worst Move','Terrible',...selfmates]);
   const improvements=new Set(['Inaccuracy','Dubious',...errors]);
   const values = {p:1,n:3,b:3,r:5,q:9,k:0};
   const value = code => code ? values[code.toLowerCase()] : 0;
@@ -57,6 +58,7 @@ globalThis.Coach = (() => {
       reason=check?'Checkmate':'Stalemate';
       if(check) winner=other(state.turn);
     } else if(R.insufficient(state)) reason='Insufficient material';
+    else if(R.lockedPawns(state)) reason='Dead position';
     else if(state.halfmove>=100) reason='Fifty-move rule';
     else if(frames.filter(f=>f.key===key).length>=2) reason='Threefold repetition';
     if(reason) {
@@ -169,5 +171,5 @@ globalThis.Coach = (() => {
       (f.grade?' {'+f.grade+'}':''));
     return text+'\n\n'+moves.concat(end).join(' ');
   }
-  return {ratings,groups,errors,improvements,side,color,other,value,byUci,next,grade,choose,scoreText,pgn};
+  return {ratings,order,selfmates,errors,improvements,side,color,other,value,byUci,next,grade,choose,scoreText,pgn};
 })();

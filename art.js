@@ -59,9 +59,17 @@ globalThis.Art = (() => {
   }
 
   const avatars = {
-    bot: '<rect width="64" height="64" fill="#494744"/><path fill="#272522" d="M7 59q0-12 5-14l12-5v-5q-4-4-4-13Q20 8 32 8t12 14q0 9-4 13v5l12 5q5 2 5 14Z"/>',
-    player: '<rect width="64" height="64" fill="#e9e8e6"/><path fill="#949391" d="M15 55q0-8 7-11 5-3 6-14h-5q-3-5 5-8a8 8 0 1 1 8 0q8 3 5 8h-5q1 11 6 14 7 3 7 11-14 4-34 0Z"/><path fill="#bdbcb9" d="M25 17q-1-9 8-9 6 5 0 13l4 6H26l4-5q-5-2-5-5Zm4 14h3q2 17-14 19l8-9Z"/>'
+    bot: '<rect width="64" height="64" fill="#494744"/><path fill="#272522" d="M7 59q0-12 6-14l11-5v-4q-4-4-4-14Q20 8 32 8t12 14q0 10-4 14v4l11 5q6 2 6 14Z"/>',
+    player: '<rect width="64" height="64" fill="#e9e8e6"/><path fill="#949391" d="M15 55q0-8 7-11 5-3 6-14h-5q-3-5 5-8a8 8 0 1 1 8 0q8 3 5 8h-5q1 11 6 14 7 3 7 11-14 4-34 0Z"/><path fill="#bdbcb9" d="M25 17q-1-9 8-9 6 5 0 13l4 6H26l4-5q-5-2-5-5Zm4 14h3q2 17-14 19l8-9Z"/><path fill="#d4d3d1" d="M25 15q1-7 7-7 4 4-1 9l-3 2Z"/>'
   };
   const avatar = id => '<svg class="avatar" viewBox="0 0 64 64" aria-hidden="true">'+avatars[id]+'</svg>';
-  return {piece,icon,avatar};
+  // Render the flag in the supplied player row even on systems without flag emoji.
+  const flag='<svg class="flag" viewBox="0 0 72 48" role="img" aria-label="South Korea">'+
+    '<rect width="72" height="48" fill="white"/><g transform="translate(36 24) rotate(33.69)">'+
+    '<circle r="12" fill="#cd2e3a"/><path fill="#0047a0" d="M-12 0a6 6 0 0 0 12 0 6 6 0 0 1 12 0 12 12 0 0 1-24 0"/>'+
+    '<path stroke="#151515" stroke-width="2" d="M-25-6v12m3-12v12m3-12v12M19-6v12m3-12v12m3-12v12"/>'+
+    '<path stroke="white" d="M18 0h8"/></g><g transform="translate(36 24) rotate(-33.69)">'+
+    '<path stroke="#151515" stroke-width="2" d="M-25-6v12m3-12v12m3-12v12M19-6v12m3-12v12m3-12v12"/>'+
+    '<path stroke="white" d="M-23 0h2m39 0h2m4 0h2"/></g></svg>';
+  return {piece,icon,avatar,flag};
 })();

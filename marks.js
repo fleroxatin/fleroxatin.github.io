@@ -18,6 +18,9 @@ globalThis.Marks = (() => {
   const thumb = '<path d="M38 44c8-6 15-11 17-23q1-5 5-4c8 2 7 11 4 19q-1 4 3 4h8c5 0 6 5 4 9q3 5-1 10 2 4-2 8 0 8-8 8-8 0-21-3l-9-1Z"/>'+
     '<rect x="22" y="42" width="12" height="30" rx="2"/>';
   const shapes = {
+    draw: '<path fill="currentColor" d="M14 32q10 0 13-10h8v32H24V40H14ZM57 19h11L37 81H26Zm-4 38q1-13 17-13 16 0 16 12 0 9-12 14l-5 3h17v8H52q0-11 14-18 9-4 9-7 0-4-5-4-6 0-6 5Z"/>',
+    flag: '<path fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" d="M27 35 40 79"/><path fill="currentColor" d="M33 31c13-15 27 2 38-11q4-4 5 0l7 22q1 3-3 5c-11 12-29-3-39 10Z"/>',
+    timeout: '<path fill="currentColor" fill-rule="evenodd" d="M41 12h18v7h-5v4a29 29 0 1 1-8 0v-4h-5Zm9 20a20 20 0 1 0 .01 40A20 20 0 1 0 50 32ZM48 38h4l3 15-5 5-5-5Z"/>',
     '#': '<path fill="currentColor" d="M36 19h10l-2 14h15l2-14h10l-2 14h11v10H67l-2 14h12v10H63l-2 14H51l2-14H38l-2 14H26l2-14H17V57h13l2-14H20V33h14ZM42 43l-2 14h15l2-14Z" fill-rule="evenodd"/>',
     crown: '<path fill="#191916" d="M17 37q-2-6 3-3l16 11 12-23q2-4 4 0l12 23 16-11q5-3 3 3L72 73q-1 3-4 3H32q-3 0-4-3Z"/>',
     diamond: '<path d="M13 38 23 22l9 16Zm14-18h19l-9.5 16Zm14 18 9-16 9 16Zm13-18h19l-9.5 16Zm14 18 9-16 10 16ZM13 41h21l11 43Zm25 0h24L50 88Zm28 0h21L55 84Z"/>',

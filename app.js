@@ -8,10 +8,12 @@
   const storageKey='knightline.game.v1', prefKey='knightline.prefs.v1';
   const practice=new URLSearchParams(location.search).get('practice')==='en-passant';
   const defaults={mode:'bot',level:'Medium',side:'w',time:10};
-  const prefs={theme:'classic',bar:'auto',coords:true,dots:true,badges:true,motion:null};
+  const prefs={theme:'classic',bar:'auto',coords:true,dots:true,badges:true,motion:null,nickname:''};
   const read=key=>{try {return JSON.parse(localStorage.getItem(key))} catch {return null}};
   const write=(key,value)=>{try {localStorage.setItem(key,JSON.stringify(value))} catch {}};
   Object.assign(prefs,read(prefKey));
+  const cleanName=text=>String(text??'').replace(/[\x00-\x1f"\\]/g,'').trim().slice(0,24);
+  prefs.nickname=cleanName(prefs.nickname);
   if(practice) prefs.dots=true;
   document.documentElement.dataset.theme=prefs.theme;
   const motion=()=>prefs.motion ?? !reduced.matches;
@@ -34,7 +36,7 @@
   const isBot=()=>!result && last().state.turn===botSide();
   const canPlay=()=>atEnd() && !result && !isBot();
   const canUndo=()=>frames.length>(practice?5:botSide()==='w'?2:1);
-  const playerName=side=>config.mode==='local'?C.color(side):side===config.side?'You':'Opponent';
+  const playerName=side=>config.mode==='local'?C.color(side):side===config.side?(prefs.nickname||'You'):'Opponent';
   const facing=index=>flipped?63-index:index;
   const point=i=>({x:facing(i)%8,y:facing(i)>>3});
   const today=()=>new Date().toLocaleDateString('sv-SE').replaceAll('-','.');
@@ -52,12 +54,20 @@
     const variant=label==='Checkmate' && side ? ' mate-'+side : '';
     return '<i class="badge'+variant+'" style="--tone:'+tone+'" title="'+label+'" aria-label="'+label+'">'+Marks.svg(mark)+'</i>';
   }
-  function kingMarks(state) {
-    const loser=state.turn, winner=C.other(loser);
+  function endMark(side,mark,label) {
+    return '<i class="badge mate-'+side+'" aria-label="'+label+'">'+Marks.svg(mark)+'</i>';
+  }
+  function kingMarks(state,end) {
+    if(end && !end.winner) return new Map([
+      [state.wk,endMark('w','draw','Draw')],[state.bk,endMark('b','draw','Draw')]
+    ]);
+    const winner=end?.winner||C.other(state.turn), loser=C.other(winner);
     const winSquare=winner==='w'?state.wk:state.bk;
     const lossSquare=loser==='w'?state.wk:state.bk;
     const crown='<i class="badge crown" aria-label="'+C.color(winner)+' wins">'+Marks.svg('crown')+'</i>';
-    return new Map([[winSquare,crown],[lossSquare,badge('Checkmate',loser)]]);
+    const loss=end?.reason==='Resignation'?endMark(loser,'flag','Resigned'):
+      end?.reason==='Time out'?endMark(loser,'timeout','Time out'):badge('Checkmate',loser);
+    return new Map([[winSquare,crown],[lossSquare,loss]]);
   }
   function resultBadge(gameResult) {
     return gameResult?.reason==='Checkmate' ? badge('Checkmate',gameResult.winner) : '';
@@ -93,7 +103,7 @@
           Object.hasOwn(C.ratings,item.grade) ? item.grade : null;
         if(i && save.ratingVersion!==2) {
           const previous=frames[i-1];
-          if(previous.analysis?.lines?.length || C.groups.Extreme.includes(C.grade(previous,last()))) {
+          if(previous.analysis?.lines?.length || C.selfmates.has(C.grade(previous,last()))) {
             last().grade=C.grade(previous,last()) || last().grade;
           }
         }
@@ -224,6 +234,7 @@
     $('announcement').textContent=frame.san;
     draw();
     if(watching && slide) animate(move.from,move.to);
+    if(watching && move.castle) animate(rookStart(move),(move.from+move.to)/2);
     record();
     analyse();
     if(result) finish();
@@ -261,8 +272,15 @@
   function go(n) {
     release();
     selected=null; hint=false;
+    const previous=view;
     view=Math.max(0,Math.min(frames.length-1,n));
     draw();
+    if(Math.abs(view-previous)===1 && frames[previous]) {
+      const forward=view>previous, m=frames[Math.max(view,previous)].move;
+      const slide=(a,b)=>forward?animate(a,b):animate(b,a);
+      slide(m.from,m.to);
+      if(m.castle) slide(rookStart(m),(m.from+m.to)/2);
+    }
   }
   function draw() {
     renderBoard(); renderPlayers(); updateAnalysis();
@@ -288,6 +306,7 @@
   });
   // For en passant the captured pawn is beside us, one rank off the landing square.
   const epPawn=m=>(m.from & 56) | (m.to & 7);
+  const rookStart=m=>m.from+(m.castle==='k'?3:-4);
   function epDescription(m) {
     return 'En passant · '+R.coord(m.from)+' → '+R.coord(m.to)+' captures '+R.coord(epPawn(m));
   }
@@ -295,6 +314,7 @@
     const frame=showing(), {state,move,check}=frame;
     const targets=selected===null?[]:frame.legal.filter(m=>m.from===selected);
     const ep=targets.find(m=>m.enPassant);
+    const castles=targets.filter(m=>m.castle);
     const order=flipped?squares.slice().reverse():squares;
     if(board.firstChild!==order[0]) board.replaceChildren(...order);
     for(let i=0;i<64;i++) {
@@ -311,13 +331,15 @@
         if(prefs.dots) classes.push(target.capture?'capture':'dot');
       }
       const epVictim=ep && i===epPawn(ep);
-      if(epVictim) classes.push('legal');
+      const castle=target?.castle ? target : castles.find(m=>rookStart(m)===i);
+      if(epVictim || castle) classes.push('legal');
       if(prefs.dots && epVictim) classes.push('ep-victim');
       if(prefs.dots && target?.enPassant) classes.push('ep-target');
       if(check && i===(state.turn==='w'?state.wk:state.bk)) classes.push('in-check');
       square.className=classes.join(' ');
       square.tabIndex=i===focusSquare?0:-1;
-      const detail=epVictim || target?.enPassant ? epDescription(ep) : '';
+      const detail=epVictim || target?.enPassant ? epDescription(ep) :
+        castle ? 'Castle '+(castle.castle==='k'?'kingside':'queenside') : '';
       square.title=detail;
       square.setAttribute('aria-label',coord+(code?' '+C.color(C.side(code))+' '+names[code.toLowerCase()]:'')+
         (detail?' '+detail:target?' legal move':''));
@@ -331,7 +353,7 @@
     }
     renderOverlay();
   }
-  let markedFrame,markedGrade,markedFlip;
+  let markedFrame,markedGrade,markedFlip,markedResult;
   function renderOverlay() {
     const f=showing();
     for(const s of board.querySelectorAll('.error-move')) s.classList.remove('error-move');
@@ -342,14 +364,16 @@
     $('hint').classList.toggle('on',hint);
     // Background analysis and square selection must not restart a badge mid-pop.
     overlay.style.visibility=selected!==null?'hidden':'visible';
-    const showMark=f.move && f.grade && prefs.badges && !hint;
-    if(showMark && markedFrame===f && markedGrade===f.grade && markedFlip===flipped) return;
+    const end=atEnd()?result:f.result;
+    const showMark=(end || (f.move && f.grade)) && prefs.badges && !hint;
+    if(showMark && markedFrame===f && markedGrade===f.grade && markedFlip===flipped && markedResult===end) return;
     overlay.replaceChildren();
     markedFrame=showMark?f:null;
     markedGrade=f.grade;
     markedFlip=flipped;
+    markedResult=end;
     if(showMark) {
-      const marks=f.result?.reason==='Checkmate' ? kingMarks(f.state) : [[f.move.to,badge(f.grade)]];
+      const marks=end ? kingMarks(f.state,end) : [[f.move.to,badge(f.grade)]];
       for(const [square,html] of marks) {
         const {x,y}=point(square);
         overlay.insertAdjacentHTML('beforeend',html);
@@ -390,42 +414,46 @@
       else if(active && f.check) status='Check';
       else if(active && bot) status='Thinking…';
       const portrait=bot || (config.mode==='local' && side==='b')?'bot':'player';
-      area.innerHTML=avatar(portrait)+'<div class="player-info"><strong>'+playerName(side)+'</strong>'+
+      area.innerHTML=avatar(portrait)+'<div class="player-info"><strong></strong>'+
         (bot?'<span class="sr">Computer · '+config.level+'</span>':'')+
         (active && !status?'<span class="turn" aria-label="To move"></span>':'')+
         (status?'<span class="status '+(status==='Check'?'check':'')+'">'+status+'</span>':'')+
         (ownGrade?'<span class="own-mark">'+badge(ownGrade)+ownGrade+'</span>':'')+
         '<span class="captures">'+taken+(adv>0?'<b>+'+adv+'</b>':'')+'</span></div>'+
-        '<div class="clock'+(active?' active':'')+'">'+icon('clock')+'<span id="time-'+side+'"></span></div>';
+        (config.time?'<div class="clock'+(active?' active':'')+'">'+icon('clock')+'<span id="time-'+side+'"></span></div>':'');
+      const name=area.querySelector('strong'), text=playerName(side);
+      name.textContent=text.replace(/🇰🇷$/u,'').trimEnd();
+      if(text.endsWith('🇰🇷')) name.insertAdjacentHTML('beforeend',Art.flag);
     }
     updateClocks();
   }
 
   $('whiteIcon').innerHTML=piece('P');
   $('blackIcon').innerHTML=piece('p');
-  const categories=Object.keys(C.groups);
-  let category='Standard', lastExtreme=null;
-  $('ratingGroups').innerHTML=categories.map(group=>
-    '<button data-group="'+group+'" aria-controls="counts">'+group+'<span class="indicator" hidden></span></button>'
+  const countsPanel=$('counts');
+  countsPanel.innerHTML=C.order.map(label=>
+    '<div class="rating-row" role="listitem" title="'+C.ratings[label][2]+'">'+badge(label)+
+    '<span>'+label+'</span><b class="count" data-count="w'+label+'">0</b>'+
+    '<b class="count" data-count="b'+label+'">0</b></div>'
   ).join('');
-  $('counts').innerHTML=categories.map(group=>
-    '<div class="rating-page" data-page="'+group+'">'+C.groups[group].map(label=>
-      '<div class="rating-row" title="'+C.ratings[label][2]+'">'+badge(label)+label+
-      '<b class="count" data-count="w'+label+'">0</b><b class="count" data-count="b'+label+'">0</b></div>'
-    ).join('')+(group==='Extreme'?
-      '<div class="extreme-info"><strong>Every legal reply is checkmate.</strong><span>The grade depends on what you gave up.</span>'+
-      '<button id="example">See an Extinction example '+icon('next')+'</button></div>':'')+'</div>'
-  ).join('');
-  function switchRatings(group) {
-    category=group;
-    for(const b of $('ratingGroups').children) b.setAttribute('aria-pressed',b.dataset.group===group);
-    for(const page of $('counts').children) page.hidden=page.dataset.page!==group;
+  const counters=[...countsPanel.querySelectorAll('.count')];
+  let lastMarkedCell;
+  function showRating(frame) {
+    const id=frame?.grade && C.other(frame.state.turn)+frame.grade;
+    const cell=counters.find(el=>el.dataset.count===id);
+    if(lastMarkedCell===cell) return;
+    lastMarkedCell?.parentElement.classList.remove('recent');
+    lastMarkedCell=cell;
+    if(!cell) return;
+    const row=cell.parentElement;
+    row.classList.add('recent');
+    // Only move the ratings scroll area. Keep the board in place on phones.
+    const top=row.offsetTop, bottom=top+row.offsetHeight;
+    if(top<countsPanel.scrollTop || bottom>countsPanel.scrollTop+countsPanel.clientHeight) {
+      countsPanel.scrollTo({top:top-(countsPanel.clientHeight-row.offsetHeight)/2,
+        behavior:motion()?'smooth':'instant'});
+    }
   }
-  $('ratingGroups').onclick=e=>{
-    const button=e.target.closest('button');
-    if(button) switchRatings(button.dataset.group);
-  };
-  switchRatings(category);
 
   let previousList,previousFeedback;
   const displayedGrades=new WeakMap();
@@ -442,20 +470,20 @@
       const f=frames[i], id=C.other(f.state.turn)+f.grade;
       if(f.grade) counts[id]=(counts[id]||0)+1;
     }
-    for(const counter of $('counts').querySelectorAll('.count')) {
+    for(const counter of counters) {
       const total=counts[counter.dataset.count]||0;
       if(total>Number(counter.textContent)) pulse(counter);
-      counter.textContent=total;
+      if(counter.textContent!==String(total)) {
+        counter.textContent=total;
+        counter.setAttribute('aria-label',C.color(counter.dataset.count[0])+' '+total);
+      }
       counter.classList.toggle('played',!!total);
     }
-    for(const b of $('ratingGroups').children) {
-      const labels=C.groups[b.dataset.group];
-      b.querySelector('.indicator').hidden=!labels.some(l=>counts['w'+l] || counts['b'+l]);
-    }
-    // Keep an extreme mark visible when the opponent immediately delivers mate.
-    const extreme=[frame,frames[view-1]].find(f=>C.groups.Extreme.includes(f?.grade));
-    if(extreme && extreme!==lastExtreme) switchRatings('Extreme');
-    lastExtreme=extreme;
+    // Preserve the move that forced mate when the only reply ends the game.
+    const previous=frames[view-1];
+    const rated=frame.grade==='Checkmate' && C.selfmates.has(previous?.grade) ? previous :
+      frame.grade ? frame : previous;
+    showRating(rated);
     const evaluation=$('evaluation');
     const shown=view===0 ? {score:0,mate:null} : a;
     const score=shown?.score||0;
@@ -563,7 +591,8 @@
     const f=last();
     // Tapping or dropping on the adjacent pawn is a shortcut for the same
     // legal diagonal capture. Never create a move outside the rules engine.
-    const moves=f.legal.filter(m=>m.from===from && (m.to===to || (m.enPassant && epPawn(m)===to)));
+    const moves=f.legal.filter(m=>m.from===from &&
+      (m.to===to || (m.enPassant && epPawn(m)===to) || (m.castle && rookStart(m)===to)));
     if(!moves.length) {
       const {board,turn,ep}=f.state, white=turn==='w', step=white?-8:8;
       if(board[from]===(white?'P':'p') && (from>>3)===(white?3:4) && Math.abs((from&7)-(to&7))===1) {
@@ -602,6 +631,7 @@
     }
     const repeat=from===selected;
     if(!repeat) select(from);
+    if(selected!==from) return;
     press={from,code,id:e.pointerId,x:e.clientX,y:e.clientY,repeat,drag:false};
     board.setPointerCapture(e.pointerId);
   });
@@ -693,10 +723,26 @@
     const b=modal.getBoundingClientRect();
     if(e.clientX<b.left || e.clientX>b.right || e.clientY<b.top || e.clientY>b.bottom) modal.close();
   }};
+  function placePromotion() {
+    const picker=$('promote');
+    if(!picker || !modal.open) return;
+    const cell=squares[+picker.dataset.square].getBoundingClientRect();
+    const size=Math.min(cell.width,(window.innerHeight-40)/4);
+    const lower=facing(+picker.dataset.square)>7;
+    const top=lower?cell.bottom-4*size-32:cell.top;
+    modal.style.setProperty('--pick-size',size+'px');
+    modal.style.setProperty('--pick-top',Math.max(0,Math.min(top,innerHeight-4*size-32))+'px');
+    modal.style.setProperty('--pick-left',(cell.left+(cell.width-size)/2)+'px');
+    picker.classList.toggle('lower',lower);
+  }
+  window.addEventListener('resize',placePromotion);
+  window.addEventListener('scroll',placePromotion,{passive:true});
   function promote(options) {
     const white=last().state.turn==='w';
-    dialog('Promote your pawn','<div class="choices" id="promote">'+options.map(({promotion:p})=>
+    dialog('Promote your pawn','<div id="promote" data-square="'+options[0].to+'">'+options.map(({promotion:p})=>
       '<button aria-label="'+names[p]+'" data-promotion="'+p+'">'+piece(white?p.toUpperCase():p)+'</button>').join('')+'</div>');
+    placePromotion();
+    $('promote').firstElementChild.focus({preventScroll:true});
     $('promote').onclick=e=>{
       const button=e.target.closest('button');
       if(!button) return;
@@ -741,15 +787,18 @@
     $('cancel').onclick=()=>modal.close();
   };
   $('settings').onclick=()=>{
-    dialog('Settings','<div class="field"><label for="theme">Board color</label><select id="theme"><option value="classic">Classic green</option><option value="sage">Sage</option><option value="coast">Coast</option><option value="walnut">Walnut</option></select></div>'+
+    dialog('Settings','<div class="field"><label for="nickname">Player name on this device</label><input id="nickname" maxlength="24" autocomplete="off" placeholder="You"></div>'+
+      '<div class="field"><label for="theme">Board color</label><select id="theme"><option value="classic">Classic green</option><option value="sage">Sage</option><option value="coast">Coast</option><option value="walnut">Walnut</option></select></div>'+
       '<div class="field"><label for="bar">Evaluation bar</label><select id="bar"><option value="auto">Auto · top on small screens</option><option value="top">Above the board</option><option value="left">Left of the board</option></select></div>'+
       [['coords','Board coordinates'],['dots','Legal move dots'],['badges','Move ratings on the board'],['motion','Animate pieces, ratings and evaluation']].map(([id,label])=>
         '<label class="toggle"><input type="checkbox" id="'+id+'" '+((id==='motion'?motion():prefs[id])?'checked':'')+'>'+label+'</label>').join('')+
       '<button id="done" class="primary">Done</button>');
     $('theme').value=prefs.theme;
+    $('nickname').value=prefs.nickname;
     $('bar').value=prefs.bar;
     for(const el of modal.querySelectorAll('select,input')) el.onchange=()=>{
       prefs[el.id]=el.type==='checkbox'?el.checked:el.value;
+      if(el.id==='nickname') { prefs.nickname=cleanName(el.value); renderPlayers(); }
       if(el.id==='motion') applyMotion();
       document.documentElement.dataset.theme=prefs.theme;
       if(!practice) write(prefKey,prefs);
@@ -796,11 +845,9 @@
     showExample(1);
   };
   $('ratingHelp').onclick=()=>{
-    const order=[category,...categories.filter(group=>group!==category)];
-    dialog('Move ratings','<p>The columns count moves by White and Black up to the position you’re viewing. Select a move in the history to see its mark.</p>'+
-      order.map(group=>'<h3 class="rating-section">'+group+'</h3>'+
-        C.groups[group].map(label=>'<div class="definition">'+badge(label)+'<div><strong>'+label+'</strong> · '+C.ratings[label][2]+'</div></div>').join('')).join('')+
-      '<p>A possible mate is a blunder. Extreme grades require every legal reply to be checkmate. The game uses the highest grade that applies, based on the advantage you gave up.</p>'+
+    dialog('Move ratings','<p>Counts show each side’s moves up to the position you’re viewing. Select a move in the history to see its mark.</p>'+
+      C.order.map(label=>'<div class="definition">'+badge(label)+'<div><strong>'+label+'</strong> · '+C.ratings[label][2]+'</div></div>').join('')+
+      '<p>Disaster through Extinction require every legal reply to be checkmate. The grade depends on what you gave up.</p>'+
       '<p>Knightline estimates the value of each position. Evaluations can change with search depth.</p>');
     modal.scrollTop=0;
   };
@@ -815,6 +862,7 @@
     dialog('How to play','<p><strong>White moves first.</strong> Drag a piece or select it and tap a highlighted square. Capture by landing on an opponent’s piece. Trap their king in check to win.</p>'+
       '<p><strong>Pieces</strong> · Rooks move straight, bishops diagonally, and queens do both. A knight moves two squares along one axis and one across. Kings move one square.</p>'+
       '<p><strong>Pawns</strong> · Move forward one square, or two on the first move. Capture one square diagonally forward. Reach the other end to promote.</p>'+
+      '<p><strong>Castling</strong> · Move your king two squares toward a rook or select the king and tap that rook. Neither piece can have moved. The path must be clear, and the king cannot be in check or cross or land on an attacked square.</p>'+
       '<p><strong>En passant</strong> · If a pawn advances two squares and lands beside yours, you can capture it on your very next move. For example, after Black plays d7 to d5 beside your pawn on e5, move to d6 (marked e.p.) or tap the pawn on d5. Your king must stay safe. <a href="?practice=en-passant" target="_blank" rel="noopener">Practice en passant</a></p>'+
       '<p><strong>Practice</strong> · The timer starts after White’s first move. Choose ∞ in New game for untimed play. Threefold repetition and the fifty-move rule trigger a draw automatically.</p>'+
       '<p><strong>Controls</strong> · Use ← and → to review, H for a hint, F to flip and U to undo. Click the evaluation bar or the information icon beside Move ratings for details.</p>'+

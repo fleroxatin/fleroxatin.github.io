@@ -7,13 +7,13 @@
   <meta name="description" content="Play chess against the computer or a friend on one board. Get a live evaluation and a rating for every move.">
   <title>Knightline · Play chess</title>
   <link rel="icon" href="knight.svg?v=3" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=7">
-  <script defer src="rules.js"></script>
-  <script defer src="art.js?v=3"></script>
+  <link rel="stylesheet" href="style.css?v=8">
+  <script defer src="rules.js?v=8"></script>
+  <script defer src="art.js?v=8"></script>
   <script defer src="openings.js"></script>
-  <script defer src="marks.js?v=5"></script>
-  <script defer src="coach.js?v=5"></script>
-  <script defer src="app.js?v=6"></script>
+  <script defer src="marks.js?v=8"></script>
+  <script defer src="coach.js?v=8"></script>
+  <script defer src="app.js?v=8"></script>
 </head>
 <body>
   <h1 class="sr">Knightline</h1>
@@ -46,8 +46,8 @@
             <span id="whiteIcon" title="White" aria-label="White"></span>
             <span id="blackIcon" title="Black" aria-label="Black"></span>
           </div>
-          <div id="ratingGroups" role="group" aria-label="Rating groups"></div>
-          <div id="counts"></div>
+          <div id="counts" role="list" aria-label="All move ratings" tabindex="0"></div>
+          <button id="example" data-icon="next">See an Extinction example</button>
         </section>
         <section class="history">
           <div class="history-head">

@@ -247,5 +247,43 @@ globalThis.Rules = (() => {
     }
     return true;
   }
-  return {start, legal, tactical, hasLegal, play, inCheck, attacked, san, fen, parse, key, insufficient, coord, index, uci};
+
+  // Prove a narrow kind of dead position. Every pawn must be permanently
+  // blocked, and neither king may be able to break the wall by capturing one.
+  function lockedPawns(s) {
+    const b = s.board;
+    let hasPawn = false;
+    for (let i = 0; i < 64; i++) {
+      const p = b[i];
+      if (!p || p === 'K' || p === 'k') continue;
+      if (p !== 'P' && p !== 'p') return false;
+      hasPawn = true;
+      const white = p === 'P', front = b[i + (white ? -8 : 8)];
+      if (front !== 'P' && front !== 'p') return false;
+      for (const to of pawns[white ? 0 : 1][i]) {
+        if (b[to] === (white ? 'p' : 'P') || (to === s.ep && colors[p] === s.turn)) return false;
+      }
+    }
+    if (!hasPawn || inCheck(s,'w') || inCheck(s,'b')) return false;
+
+    // Ignore the other king, which can move away. Even with that extra
+    // freedom, a king cannot cross a pawn attack or pass through its own pawns.
+    function canBreak(white) {
+      const enemy = white ? 'p' : 'P', own = white ? 'P' : 'p';
+      const queue = [white ? s.wk : s.bk], seen = new Uint8Array(64);
+      seen[queue[0]] = 1;
+      for (const square of queue) {
+        for (const to of kings[square]) {
+          if (seen[to]) continue;
+          seen[to] = 1;
+          if (b[to] === own || pawns[white ? 0 : 1][to].some(i => b[i] === enemy)) continue;
+          if (b[to] === enemy) return true;
+          queue.push(to);
+        }
+      }
+      return false;
+    }
+    return !canBreak(true) && !canBreak(false);
+  }
+  return {start, legal, tactical, hasLegal, play, inCheck, attacked, san, fen, parse, key, insufficient, lockedPawns, coord, index, uci};
 })();
