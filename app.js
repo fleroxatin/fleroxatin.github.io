@@ -1,0 +1,625 @@
+(() => {
+  'use strict';
+  const R=Rules, C=Coach, {icon,piece,avatar}=Art;
+  const $=id=>document.getElementById(id);
+  const board=$('board'), modal=$('modal'), overlay=$('overlay');
+  const names={p:'pawn',n:'knight',r:'rook',b:'bishop',q:'queen',k:'king'};
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const storageKey='knightline.game.v1', prefKey='knightline.prefs.v1';
+  const defaults={mode:'bot',level:'Medium',side:'w',time:10};
+  const prefs={theme:'sage',coords:true,dots:true,badges:true};
+  const read=key=>{try {return JSON.parse(localStorage.getItem(key))} catch {return null}};
+  const write=(key,value)=>{try {localStorage.setItem(key,JSON.stringify(value))} catch {}};
+  Object.assign(prefs,read(prefKey));
+  document.documentElement.dataset.theme=prefs.theme;
+  let config,frames,view,flipped,result,clock,anchor,date;
+  let selected=null,press=null,hint=false,focusSquare=R.index('e2'),toastTimer;
+  let worker=null,job=null,serial=0,botTimer=null,noWorker=false;
+  const last=()=>frames.at(-1), atEnd=()=>view===frames.length-1, showing=()=>frames[view];
+  const botSide=()=>config.mode==='bot'?C.other(config.side):null;
+  const isBot=()=>!result && last().state.turn===botSide();
+  const canPlay=()=>atEnd() && !result && !isBot();
+  const canUndo=()=>frames.length>(botSide()==='w'?2:1);
+  const playerName=side=>config.mode==='local'?C.color(side):side===config.side?'You':'Computer';
+  const facing=index=>flipped?63-index:index;
+  const point=i=>({x:facing(i)%8,y:facing(i)>>3});
+  const today=()=>new Date().toLocaleDateString('sv-SE').replaceAll('-','.');
+  const buttons=document.querySelectorAll('[data-icon]');
+  for(const button of buttons) button.insertAdjacentHTML('afterbegin',icon(button.dataset.icon));
+  function toast(text) {
+    clearTimeout(toastTimer);
+    $('toast').textContent=text;
+    $('toast').hidden=false;
+    toastTimer=setTimeout(()=>$('toast').hidden=true,2300);
+  }
+  function badge(label) {
+    if(!label) return '';
+    const [mark,tone]=C.ratings[label];
+    return '<i class="badge" style="--tone:'+tone+'" title="'+label+'" aria-label="'+label+'">'+
+      (mark.match(/^[a-z]+$/)?icon(mark):mark)+'</i>';
+  }
+
+  function record() {
+    write(storageKey,{
+      config,flipped,date,result,clock,
+      game:frames.map((f,i)=>({uci:f.uci,clocks:f.clocks,grade:f.grade,
+        analysis:!f.analysis?null : i>=frames.length-3 ? f.analysis : {...f.analysis,lines:[]}}))
+    });
+  }
+  function reset(setup,save=null) {
+    cancelJobs();
+    config={...setup};
+    flipped=save?save.flipped:config.mode==='bot' && config.side==='b';
+    date=save?.date || today();
+    clock={w:config.time*60000,b:config.time*60000};
+    frames=[C.next([])];
+    frames[0].clocks={...clock};
+    if(save) {
+      for(const [i,item] of save.game.entries()) {
+        if(i) {
+          const move=C.byUci(last(),item.uci);
+          if(!move) throw Error('Invalid saved move');
+          frames.push(C.next(frames,move));
+        }
+        last().clocks=item.clocks;
+        last().analysis=item.analysis;
+        last().grade=item.grade;
+      }
+      clock=save.clock;
+      if(!last().analysis?.lines?.length && !last().result) last().analysis=null;
+    }
+    result=last().result||save?.result||null;
+    view=frames.length-1;
+    focusSquare=R.index(flipped?'e7':'e2');
+    selected=null; hint=false; anchor=performance.now();
+    draw();
+    record();
+    analyse();
+  }
+
+  // A single queue keeps every played position, even when both people move quickly.
+  // Cancelled work can never update a different game or a replayed variation.
+  function cancelJobs() {
+    serial++;
+    clearTimeout(botTimer); botTimer=null;
+    if(worker) worker.terminate();
+    worker=null; job=null;
+  }
+  function analyse() {
+    if(job) return;
+    const i=frames.findIndex(f=>!f.analysis);
+    if(i<0) { scheduleBot(); return; }
+    const frame=frames[i], id=++serial;
+    const options={
+      history:frames.slice(Math.max(0,i-frame.state.halfmove),i).map(f=>f.key),
+      ms:i===0?310:config.level==='Hard' && isBot()?820:460,
+      maxDepth:7
+    };
+    job={id,i,frame};
+    if(!worker && !noWorker) {
+      try {
+        worker=new Worker('worker.js');
+        worker.onmessage=event=>complete(event.data);
+        worker.onerror=event=>{
+          event.preventDefault(); noWorker=true; cancelJobs(); analyse();
+        };
+      } catch { noWorker=true }
+    }
+    if(worker) worker.postMessage({id,state:frame.state,options});
+    else {
+      const fallback=()=>{
+        if(job?.id===id) complete({id,analysis:Engine.search(frame.state,{...options,ms:100})});
+      };
+      if(globalThis.Engine) setTimeout(fallback,20);
+      else {
+        const script=document.createElement('script');
+        script.src='engine.js'; script.onload=fallback;
+        script.onerror=()=>toast('Analysis failed to load. Reload the page to retry.');
+        document.head.append(script);
+      }
+    }
+  }
+  function complete({id,analysis}) {
+    if(!job || job.id!==id) return;
+    const {i,frame}=job;
+    job=null; frame.analysis=analysis;
+    for(const j of [i,i+1]) {
+      if(j>0 && j<frames.length) frames[j].grade=C.grade(frames[j-1],frames[j]);
+    }
+    if(frame.grade) $('announcement').textContent=frame.san+', '+frame.grade;
+    updateAnalysis();
+    renderPlayers();
+    record();
+    analyse();
+  }
+  function scheduleBot() {
+    if(!isBot() || botTimer!==null || !last().analysis) return;
+    const frame=last();
+    botTimer=setTimeout(()=>{
+      botTimer=null;
+      if(last()!==frame || !isBot()) return;
+      const uci=C.choose(frames,config.level);
+      const m=C.byUci(frame,uci);
+      if(m) play(m,true);
+    },frames.length===1 ? 340 : 480);
+  }
+
+  function tick() {
+    const now=performance.now();
+    if(!result && frames.length>1 && config.time) {
+      const side=last().state.turn;
+      clock[side]=Math.max(0,clock[side]-(now-anchor));
+      if(clock[side]===0) {
+        const opponent=C.other(side);
+        const pieces=last().state.board.filter(p=>p && C.side(p)===opponent && p.toLowerCase()!=='k');
+        result=pieces.length ? {reason:'Time out',winner:opponent} : {reason:'Time out against a lone king',winner:null};
+        finish();
+      }
+    }
+    anchor=now;
+    updateClocks();
+  }
+  function formatTime(ms) {
+    if(!config.time) return '∞';
+    const secs=Math.ceil(ms/1000);
+    return String(Math.floor(secs/60)).padStart(2,'0')+':'+String(secs%60).padStart(2,'0');
+  }
+  function updateClocks() {
+    for(const side of ['w','b']) {
+      const el=$('time-'+side);
+      if(!el) continue;
+      const t=atEnd()?clock[side]:showing().clocks[side];
+      el.textContent=formatTime(t);
+      el.parentNode.classList.toggle('low',!!config.time && t<30000);
+    }
+  }
+  function play(move,bot=false,slide=true) {
+    if(!bot && !canPlay()) return;
+    tick();
+    if(result) return;
+    const watching=atEnd();
+    const frame=C.next(frames,move);
+    frame.clocks={...clock};
+    frame.grade=C.grade(last(),frame);
+    frames.push(frame);
+    if(watching) view++;
+    selected=null; hint=false;
+    result=frame.result||null;
+    $('announcement').textContent=frame.san;
+    draw();
+    if(watching && slide) animate(move.from,move.to);
+    record();
+    analyse();
+    if(result) finish();
+  }
+  function animate(from,to) {
+    if(reduced.matches) return;
+    const a=point(from), b=point(to);
+    const square=board.clientWidth/8;
+    const el=squares[to].querySelector('.piece');
+    if(el) el.animate([{transform:'translate('+(a.x-b.x)*square+'px,'+(a.y-b.y)*square+'px)'},{transform:'none'}],{duration:145,easing:'ease-out'});
+  }
+  function outcome() {
+    return !result.winner?'Draw':C.color(result.winner)+' wins';
+  }
+  function finish() {
+    clearTimeout(botTimer); botTimer=null;
+    release();
+    go(frames.length-1); record();
+    dialog(outcome(),'<p>'+result.reason+' · '+(result.winner==='w'?'1–0':result.winner==='b'?'0–1':'½–½')+'</p>'+
+      '<button class="primary" id="again">New game</button><button class="secondary" id="review">Review game</button>');
+    $('again').onclick=newGame;
+    $('review').onclick=()=>modal.close();
+  }
+  function undo() {
+    if(!canUndo()) return;
+    cancelJobs();
+    frames.pop();
+    if(botSide() && last().state.turn===botSide()) frames.pop();
+    clock={...last().clocks};
+    if(!last().analysis?.lines?.length) last().analysis=null;
+    result=null; anchor=performance.now();
+    go(frames.length-1); record(); analyse();
+  }
+  function go(n) {
+    release();
+    selected=null; hint=false;
+    view=Math.max(0,Math.min(frames.length-1,n));
+    draw();
+  }
+  function draw() {
+    renderBoard(); renderPlayers(); updateAnalysis();
+    $('undo').disabled=!canUndo() || !atEnd();
+    $('resign').disabled=!!result;
+    $('hint').disabled=!!showing().result || atEnd() && (!!result || isBot());
+    $('first').disabled=$('prev').disabled=view===0;
+    $('last').disabled=$('next').disabled=atEnd();
+    $('copy').disabled=frames.length===1;
+  }
+
+  const squares=Array.from({length:64},(_,i)=>{
+    const el=document.createElement('button');
+    el.dataset.index=i;
+    el.id='square-'+R.coord(i);
+    el.className='sq';
+    return el;
+  });
+  function renderBoard() {
+    const frame=showing(), {state,move,check}=frame;
+    const targets=selected===null?[]:frame.legal.filter(m=>m.from===selected);
+    const order=flipped?squares.slice().reverse():squares;
+    if(board.firstChild!==order[0]) board.replaceChildren(...order);
+    for(let i=0;i<64;i++) {
+      const square=squares[i], code=state.board[i], {x,y}=point(i);
+      const coord=R.coord(i), target=targets.find(m=>m.to===i);
+      const active=code && C.side(code)===state.turn && canPlay();
+      const classes=['sq'];
+      if((x+y)%2===1) classes.push('dark');
+      if(i===move?.to || i===move?.from) classes.push('last');
+      if(active) classes.push('playable');
+      if(i===selected) classes.push('selected');
+      if(target) {
+        classes.push('legal');
+        if(prefs.dots) classes.push(target.capture?'capture':'dot');
+      }
+      if(check && i===(state.turn==='w'?state.wk:state.bk)) classes.push('in-check');
+      square.className=classes.join(' ');
+      square.tabIndex=i===focusSquare?0:-1;
+      square.setAttribute('aria-label',coord+(code?' '+C.color(C.side(code))+' '+names[code.toLowerCase()]:'')+(target?' legal move':''));
+      square.setAttribute('aria-pressed',String(selected===i));
+      const key=(code||'-')+String(prefs.coords)+flipped;
+      if(square.dataset.draw!==key) {
+        square.dataset.draw=key;
+        square.innerHTML=(prefs.coords && x===0?'<span class="coord rank">'+coord[1]+'</span>':'')+
+          (prefs.coords && y===7?'<span class="coord file">'+coord[0]+'</span>':'')+(code?piece(code):'');
+      }
+    }
+    renderOverlay();
+  }
+  function renderOverlay() {
+    const f=showing();
+    overlay.replaceChildren();
+    if(f.move && f.grade && prefs.badges && !hint && selected===null) {
+      const {x,y}=point(f.move.to);
+      overlay.innerHTML=badge(f.grade);
+      overlay.firstChild.style.left=(x+1)*12.5+'%';
+      overlay.firstChild.style.top=y*12.5+'%';
+    }
+    $('hint').classList.toggle('on',hint);
+    if(hint && f.analysis?.best) {
+      const m=C.byUci(f,f.analysis.best);
+      if(!m) return;
+      const a=point(m.from), b=point(m.to);
+      const dx=b.x-a.x, dy=b.y-a.y, len=Math.hypot(dx,dy);
+      const angle=Math.atan2(dy,dx)*180/Math.PI;
+      overlay.innerHTML='<svg class="arrow" viewBox="0 0 800 800"><g transform="translate('+(a.x*100+50)+' '+(a.y*100+50)+') rotate('+angle+')" fill="#fa9c22" opacity=".91">'+
+        '<path stroke="rgba(110,64,5,.4)" stroke-width="2" d="M0 -9H'+(len*100-41)+'v-19l43 28-43 28V9H0Z"/></g></svg>';
+    }
+  }
+
+  function renderPlayers() {
+    const f=showing(), turn=f.state.turn;
+    const captures={w:[],b:[]};
+    for(const fr of frames.slice(1,view+1)) {
+      if(fr.move.capture) captures[C.other(fr.state.turn)].push(fr.move.capture);
+    }
+    const balance=f.state.board.reduce((total,p)=>p?total+C.value(p)*(C.side(p)==='w'?1:-1):total,0);
+    for(const side of ['w','b']) {
+      const area=$(side===(flipped?'b':'w')?'bottom':'top');
+      const bot=side===botSide(), active=side===turn && (!result || !atEnd());
+      const adv=side==='w'?balance:-balance;
+      const taken=captures[side].sort((a,b)=>C.value(a)-C.value(b)).map(piece).join('');
+      let status='';
+      if(!atEnd() && active) status='Review';
+      else if(result && atEnd() && (side===result.winner || !result.winner && side===turn)) status=result.winner?'Winner':'Draw';
+      else if(active && f.check) status='Check';
+      else if(active && bot) status='Thinking…';
+      const portrait=bot || (config.mode==='local' && side==='b')?'bot':'player';
+      area.innerHTML=avatar(portrait)+'<div class="player-info"><strong>'+playerName(side)+'</strong>'+
+        (bot?'<span class="level">'+config.level+'</span>':'')+
+        (active && !status?'<span class="turn" aria-label="To move"></span>':'')+
+        (status?'<span class="status '+(status==='Check'?'check':'')+'">'+status+'</span>':'')+
+        '<span class="captures">'+taken+(adv>0?'<b>+'+adv+'</b>':'')+'</span></div>'+
+        '<div class="clock'+(active?' active':'')+'">'+icon('clock')+'<span id="time-'+side+'"></span></div>';
+    }
+    updateClocks();
+  }
+
+  $('whiteIcon').innerHTML=piece('P');
+  $('blackIcon').innerHTML=piece('p');
+  $('counts').innerHTML=Object.keys(C.ratings).map(label=>
+    '<div class="rating-row">'+badge(label)+label+'<b class="count" id="w'+label+'">0</b><b class="count" id="b'+label+'">0</b></div>').join('');
+  function updateAnalysis() {
+    const frame=showing();
+    const a=frame.analysis;
+    const counts={};
+    for(let i=1;i<=view;i++) {
+      const f=frames[i], id=C.other(f.state.turn)+f.grade;
+      if(f.grade) counts[id]=(counts[id]||0)+1;
+    }
+    for(const counter of $('counts').querySelectorAll('.count')) {
+      counter.textContent=counts[counter.id]||0;
+      counter.classList.toggle('played',!!counts[counter.id]);
+    }
+    const evaluation=$('evaluation');
+    const shown=view===0 ? {score:0,mate:null} : a || frames[view-1]?.analysis;
+    const score=shown?.score||0;
+    evaluation.classList.toggle('flipped',flipped);
+    evaluation.classList.toggle('negative',score<0);
+    const share=shown?.mate!=null ? (score>0?100:0) : 50+46*Math.tanh(score/520);
+    $('evalFill').style.height=share+'%';
+    $('evalValue').textContent=!a && view?'…':C.scoreText(shown,true);
+    const label=view && !a?'Evaluating':score===0?'Equal position':(score>0?'White':'Black')+' ahead · '+C.scoreText(shown);
+    evaluation.title=label;
+    evaluation.setAttribute('aria-label','Position evaluation. '+label);
+    renderOverlay();
+    const list=$('moves');
+    let html='';
+    if(frames.length===1) {
+      html='<div class="empty"><svg viewBox="0 0 44 44" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="34" height="34" rx="6"/><path d="M17 6v32M27 6v32M6 17h32M6 27h32"/><path fill="currentColor" stroke="none" d="M6 17h11v10H6zm21 0h11v10H27zM17 6h10v11H17zm0 21h10v11H17z"/></svg>Make a move to begin</div>';
+    } else {
+      for(let i=1;i<frames.length;i+=2) {
+        html+='<div class="move-row"><span>'+((i+1)/2)+'.</span>';
+        for(const j of [i,i+1]) {
+          const f=frames[j];
+          if(!f) break;
+          html+='<button data-ply="'+j+'" class="'+(view===j?'current':'')+'" title="'+(f.book||f.grade||'Analyzing')+'">'+
+            f.san+(f.grade?badge(f.grade):'<span class="pending">…</span>')+'</button>';
+        }
+        html+='</div>';
+      }
+    }
+    const scroll=list.scrollTop;
+    list.innerHTML=html;
+    list.scrollTop=scroll;
+    const current=list.querySelector('.current');
+    if(current) {
+      const r=current.getBoundingClientRect(), box=list.getBoundingClientRect();
+      if(r.bottom>box.bottom) list.scrollTop+=r.bottom-box.bottom+3;
+      if(r.top<box.top) list.scrollTop+=r.top-box.top-3;
+    } else list.scrollTop=0;
+    const feedback=$('feedback');
+    feedback.hidden=!view && atEnd() && !result;
+    let htmlFeedback='';
+    if(atEnd() && result) {
+      htmlFeedback='<span>'+outcome()+' · '+result.reason+'</span>';
+    } else if(!atEnd()) {
+      htmlFeedback='<span>'+(view ? frame.san+' · '+(frame.grade||'Analyzing')+' · '+C.scoreText(a):'Starting position')+'</span><button id="live">Return to game</button>';
+    } else if(hint && a?.best) {
+      const m=C.byUci(frame,a.best);
+      htmlFeedback='<span>Try '+R.san(frame.state,m,frame.legal)+' · '+R.coord(m.from)+' → '+R.coord(m.to)+'</span>';
+    } else if(view) {
+      // Keep the human's feedback visible while the opponent answers.
+      const j=botSide() && view>1 && frame.state.turn===config.side ? view-1 : view;
+      const f=frames[j], prev=frames[j-1];
+      const best=C.byUci(prev,prev.analysis?.best);
+      const corrective=['Inaccuracy','Mistake','Blunder'].includes(f.grade);
+      htmlFeedback=badge(f.grade)+'<span>'+f.san+' · '+(f.book||f.grade||'Analyzing…')+'</span>';
+      if(corrective && best && prev.analysis.best!==f.uci) htmlFeedback+='<button id="better">Try '+R.san(prev.state,best,prev.legal)+'</button>';
+    }
+    feedback.innerHTML=htmlFeedback;
+    if($('live')) $('live').onclick=()=>go(frames.length-1);
+    if($('better')) $('better').onclick=()=>{
+      go(view-(botSide() && frame.state.turn===config.side && view>1?2:1));
+      hint=true; renderOverlay();
+    };
+  }
+
+  function release() {
+    if(!press) return;
+    if(board.hasPointerCapture(press.id)) board.releasePointerCapture(press.id);
+    squares[press.from].classList.remove('lift');
+    $('floating')?.remove();
+    board.querySelector('.over')?.classList.remove('over');
+    press=null;
+  }
+  function targetAt(e) {
+    const b=board.getBoundingClientRect();
+    const x=Math.floor((e.clientX-b.left)*8/b.width), y=Math.floor((e.clientY-b.top)*8/b.height);
+    return x<0||x>=8||y<0||y>=8?null:facing(8*y+x);
+  }
+  function select(i) {
+    if(!canPlay()) {
+      if(!atEnd()) toast('Return to the latest move to play.');
+      return;
+    }
+    const f=last();
+    const candidates=f.legal.filter(m=>m.from===selected && m.to===i);
+    if(candidates.length>1) { promote(candidates); return; }
+    if(candidates.length) { play(candidates[0]); return; }
+    const code=f.state.board[i];
+    selected=code && C.side(code)===f.state.turn && selected!==i ? i : null;
+    hint=false;
+    renderBoard(); updateAnalysis();
+  }
+  board.addEventListener('pointerdown',e=>{
+    if(e.button!==0 || !e.isPrimary || modal.open || press) return;
+    const from=targetAt(e);
+    if(from===null) return;
+    e.preventDefault();
+    focusSquare=from;
+    const code=showing().state.board[from];
+    if(!canPlay() || !code || C.side(code)!==last().state.turn) {
+      select(from); return;
+    }
+    const repeat=from===selected;
+    if(!repeat) select(from);
+    press={from,code,id:e.pointerId,x:e.clientX,y:e.clientY,repeat,drag:false};
+    board.setPointerCapture(e.pointerId);
+  });
+  board.addEventListener('pointermove',e=>{
+    if(!press || e.pointerId!==press.id) return;
+    if(!press.drag && Math.hypot(e.clientX-press.x,e.clientY-press.y)<5) return;
+    if(!press.drag) {
+      press.drag=true;
+      squares[press.from].classList.add('lift');
+      const floating=document.createElement('div');
+      floating.id='floating'; floating.innerHTML=piece(press.code);
+      document.body.append(floating);
+    }
+    const el=$('floating');
+    el.style.left=e.clientX+'px'; el.style.top=e.clientY+'px';
+    board.querySelector('.over')?.classList.remove('over');
+    const to=targetAt(e);
+    if(to!==null) squares[to].classList.add('over');
+  });
+  board.addEventListener('pointerup',e=>{
+    if(!press || press.id!==e.pointerId) return;
+    const {from,drag,repeat}=press;
+    const to=targetAt(e);
+    release();
+    if(!drag) { if(repeat) select(from); return; }
+    if(!canPlay()) return;
+    const moves=last().legal.filter(m=>m.from===from && m.to===to);
+    if(moves.length>1) promote(moves);
+    else if(moves.length) play(moves[0],false,false);
+    else { selected=null; renderBoard(); }
+  });
+  board.addEventListener('pointercancel',release);
+  board.addEventListener('lostpointercapture',release);
+  board.addEventListener('contextmenu',e=>e.preventDefault());
+  board.addEventListener('click',e=>{
+    if(e.detail===0 && e.target.closest('.sq')) select(+e.target.closest('.sq').dataset.index);
+  });
+  $('moves').onclick=e=>{
+    const cell=e.target.closest('[data-ply]');
+    if(cell) go(+cell.dataset.ply);
+  };
+  $('flip').onclick=()=>{
+    release(); flipped=!flipped; draw(); record();
+  };
+  $('undo').onclick=undo;
+  $('hint').onclick=()=>{
+    hint=!hint; selected=null;
+    renderBoard(); updateAnalysis();
+    if(hint && !showing().analysis) toast('Finding a move…');
+  };
+  $('first').onclick=()=>go(0);
+  $('prev').onclick=()=>go(view-1);
+  $('next').onclick=()=>go(view+1);
+  $('last').onclick=()=>go(frames.length-1);
+  $('copy').onclick=async()=>{
+    const text=C.pgn(frames,result,{w:playerName('w'),b:playerName('b')},date);
+    try { await navigator.clipboard.writeText(text); toast('Game copied as PGN'); }
+    catch {
+      dialog('Copy game','<textarea id="notation" readonly rows="10" style="width:100%"></textarea>');
+      $('notation').value=text;
+      $('notation').select();
+    }
+  };
+  window.addEventListener('keydown',e=>{
+    if(modal.open || e.metaKey || e.ctrlKey || e.altKey || press) return;
+    if(e.key==='Escape') { hint=false; selected=null; renderBoard(); updateAnalysis(); return; }
+    const dir={ArrowUp:-8,ArrowDown:8,ArrowLeft:-1,ArrowRight:1}[e.key];
+    if(dir && e.target.closest('.sq')) {
+      e.preventDefault();
+      const a=facing(+e.target.dataset.index), b=a+dir;
+      if(b<0 || b>63 || Math.abs(dir)===1 && a>>3!==b>>3) return;
+      focusSquare=facing(b);
+      renderBoard();
+      squares[focusSquare].focus();
+      return;
+    }
+    const action={ArrowLeft:'prev',ArrowRight:'next',Home:'first',End:'last',f:'flip',u:'undo',h:'hint'}[e.key];
+    if(action) { e.preventDefault(); if(!e.repeat || dir) $(action).click(); }
+  });
+
+  function dialog(title,html) {
+    release();
+    $('dialogTitle').textContent=title;
+    $('dialogBody').innerHTML=html;
+    if(!modal.open) modal.showModal();
+  }
+  $('close').onclick=()=>modal.close();
+  modal.onclick=e=>{if(e.target===modal) {
+    const b=modal.getBoundingClientRect();
+    if(e.clientX<b.left || e.clientX>b.right || e.clientY<b.top || e.clientY>b.bottom) modal.close();
+  }};
+  function promote(options) {
+    const white=last().state.turn==='w';
+    dialog('Promote your pawn','<div class="choices" id="promote">'+options.map(({promotion:p})=>
+      '<button aria-label="'+names[p]+'" data-promotion="'+p+'">'+piece(white?p.toUpperCase():p)+'</button>').join('')+'</div>');
+    $('promote').onclick=e=>{
+      const button=e.target.closest('button');
+      if(!button) return;
+      modal.close();
+      play(options.find(m=>m.promotion===button.dataset.promotion));
+    };
+  }
+  function newGame() {
+    const options={...config};
+    const groups=[
+      ['mode','Opponent',[['bot',icon('bot')+'Computer'],['local',icon('people')+'Two players']]],
+      ['level','Computer level',[['Easy','Easy'],['Medium','Medium'],['Hard','Hard']]],
+      ['side','Play as',[['w','White'],['random','Random'],['b','Black']]],
+      ['time','Time per player',[[0,'∞'],[3,'3 min'],[5,'5 min'],[10,'10 min'],[30,'30 min']]]
+    ];
+    dialog('New game',groups.map(([key,label,items])=>
+      '<div class="field" id="field-'+key+'"><span>'+label+'</span><div class="choices">'+items.map(([v,text])=>
+        '<button data-key="'+key+'" data-choice="'+v+'" '+(v===0?'title="Untimed" aria-label="Untimed"':'')+'>'+text+'</button>').join('')+'</div></div>'
+    ).join('')+'<p id="modeNote"></p><button id="start" class="primary">Start game</button>');
+    function update() {
+      const local=options.mode==='local';
+      $('field-level').hidden=$('field-side').hidden=local;
+      $('modeNote').textContent=(local?'Take turns on this device. ':'')+(frames.length>1 && !result?'Starting a new game replaces this one.':'');
+      $('modeNote').hidden=!$('modeNote').textContent;
+      for(const b of modal.querySelectorAll('[data-key]')) b.setAttribute('aria-pressed',String(options[b.dataset.key])===b.dataset.choice);
+    }
+    update();
+    for(const b of modal.querySelectorAll('[data-key]')) b.onclick=()=>{
+      options[b.dataset.key]=b.dataset.key==='time'?Number(b.dataset.choice):b.dataset.choice;
+      update();
+    };
+    $('start').onclick=()=>{
+      if(options.side==='random') options.side=Math.random()<.5?'w':'b';
+      modal.close(); reset(options);
+    };
+  }
+  $('newGame').onclick=newGame;
+  $('resign').onclick=()=>{
+    const side=config.mode==='bot'?config.side:last().state.turn;
+    dialog('Resign game?','<p>'+C.color(C.other(side))+' will win by resignation.</p><button id="confirm" class="primary danger">Resign</button><button id="cancel" class="secondary">Keep playing</button>');
+    $('confirm').onclick=()=>{result={reason:'Resignation',winner:C.other(side)};finish()};
+    $('cancel').onclick=()=>modal.close();
+  };
+  $('settings').onclick=()=>{
+    dialog('Settings','<div class="field"><label for="theme">Board color</label><select id="theme"><option value="sage">Sage</option><option value="coast">Coast</option><option value="walnut">Walnut</option></select></div>'+
+      [['coords','Board coordinates'],['dots','Legal move dots'],['badges','Move ratings on the board']].map(([id,label])=>
+        '<label class="toggle"><input type="checkbox" id="'+id+'" '+(prefs[id]?'checked':'')+'>'+label+'</label>').join('')+
+      '<button id="done" class="primary">Done</button>');
+    $('theme').value=prefs.theme;
+    for(const el of modal.querySelectorAll('select,input')) el.onchange=()=>{
+      prefs[el.id]=el.type==='checkbox'?el.checked:el.value;
+      document.documentElement.dataset.theme=prefs.theme;
+      write(prefKey,prefs); renderBoard();
+    };
+    $('done').onclick=()=>modal.close();
+  };
+  $('ratingHelp').onclick=()=>{
+    dialog('Move ratings','<p>Each move gets a mark. The two columns count White’s and Black’s moves up to the position you’re viewing.</p>'+
+      Object.entries(C.ratings).map(([label,[,,desc]])=>'<div class="definition">'+badge(label)+'<div><strong>'+label+'</strong> · '+desc+'</div></div>').join('')+
+      '<p>Knightline compares the position before and after a move with the strongest line it found. These estimates can change with search depth.</p>');
+  };
+  $('evaluation').onclick=()=>{
+    const frame=showing(), a=frame.analysis, points=view===0?0:a?.score;
+    const side=points>0?'White':'Black';
+    const text=points==null?'Evaluating…':!points?'The position is even.':a.mate===0?side+' has won by checkmate.':
+      a.mate!=null?side+' has a forced mate in '+Math.abs(a.mate)+'.':side+' has an estimated advantage of '+(Math.abs(points)/100).toFixed(2)+' pawns.';
+    dialog('Position evaluation','<p><strong>'+text+'</strong></p><p>The larger section of the bar shows which side is ahead. One point is worth about a pawn. M3 means the engine sees checkmate in three moves.</p><p>Click a move in the history to see its evaluation.</p>');
+  };
+  $('help').onclick=()=>{
+    dialog('How to play','<p><strong>White moves first.</strong> Drag a piece or select it and tap a highlighted square. Capture by landing on an opponent’s piece. Trap their king in check to win.</p>'+
+      '<p><strong>Pieces</strong> · Rooks move straight, bishops diagonally, and queens do both. A knight moves two squares along one axis and one across. Kings move one square.</p>'+
+      '<p><strong>Pawns</strong> · Move forward one square, or two on the first move. Capture one square diagonally forward. Reach the other end to promote.</p>'+
+      '<p><strong>Practice</strong> · The timer starts after White’s first move. Choose ∞ in New game for untimed play. Threefold repetition and the fifty-move rule trigger a draw automatically.</p>'+
+      '<p><strong>Controls</strong> · Use ← and → to review, H for a hint, F to flip and U to undo. Click the evaluation bar or the information icon beside Move ratings for details.</p>'+
+      '<button class="primary" id="understood">Got it</button>');
+    $('understood').onclick=()=>modal.close();
+  };
+
+  const save=read(storageKey);
+  try { reset(save?.config||defaults,save); }
+  catch(error) { if(!save) throw error; reset(defaults); }
+  setInterval(tick,200);
+  window.addEventListener('pagehide',()=>{tick();record()});
+})();
