@@ -6,12 +6,21 @@
   const names={p:'pawn',n:'knight',r:'rook',b:'bishop',q:'queen',k:'king'};
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const storageKey='knightline.game.v1', prefKey='knightline.prefs.v1';
+  const practice=new URLSearchParams(location.search).get('practice')==='en-passant';
   const defaults={mode:'bot',level:'Medium',side:'w',time:10};
-  const prefs={theme:'classic',bar:'auto',coords:true,dots:true,badges:true};
+  const prefs={theme:'classic',bar:'auto',coords:true,dots:true,badges:true,motion:null};
   const read=key=>{try {return JSON.parse(localStorage.getItem(key))} catch {return null}};
   const write=(key,value)=>{try {localStorage.setItem(key,JSON.stringify(value))} catch {}};
   Object.assign(prefs,read(prefKey));
+  if(practice) prefs.dots=true;
   document.documentElement.dataset.theme=prefs.theme;
+  const motion=()=>prefs.motion ?? !reduced.matches;
+  function applyMotion() {
+    document.documentElement.dataset.motion=motion()?'on':'off';
+    if($('motion')) $('motion').checked=motion();
+  }
+  applyMotion();
+  reduced.addEventListener('change',applyMotion);
   const narrow=matchMedia('(max-width:860px)');
   function placeBar() {
     document.documentElement.dataset.bar=prefs.bar==='auto' ? (narrow.matches?'top':'left') : prefs.bar;
@@ -24,7 +33,7 @@
   const botSide=()=>config.mode==='bot'?C.other(config.side):null;
   const isBot=()=>!result && last().state.turn===botSide();
   const canPlay=()=>atEnd() && !result && !isBot();
-  const canUndo=()=>frames.length>(botSide()==='w'?2:1);
+  const canUndo=()=>frames.length>(practice?5:botSide()==='w'?2:1);
   const playerName=side=>config.mode==='local'?C.color(side):side===config.side?'You':'Opponent';
   const facing=index=>flipped?63-index:index;
   const point=i=>({x:facing(i)%8,y:facing(i)>>3});
@@ -55,6 +64,7 @@
   }
 
   function record() {
+    if(practice) return;
     write(storageKey,{
       config,flipped,date,result,clock,ratingVersion:2,
       game:frames.map((f,i)=>({uci:f.uci,clocks:f.clocks,grade:f.grade,
@@ -165,7 +175,7 @@
       const uci=C.choose(frames,config.level);
       const m=C.byUci(frame,uci);
       if(m) play(m,true);
-    },frames.length===1 ? 340 : 480);
+    },frames.length===1 ? 340 : motion()?720:480);
   }
 
   function tick() {
@@ -219,7 +229,7 @@
     if(result) finish();
   }
   function animate(from,to) {
-    if(reduced.matches) return;
+    if(!motion()) return;
     const a=point(from), b=point(to);
     const square=board.clientWidth/8;
     const el=squares[to].querySelector('.piece');
@@ -234,7 +244,8 @@
     go(frames.length-1); record();
     dialog(outcome(),'<p class="game-result">'+resultBadge(result)+result.reason+' · '+(result.winner==='w'?'1–0':result.winner==='b'?'0–1':'½–½')+'</p>'+
       '<button class="primary" id="again">New game</button><button class="secondary" id="review">Review game</button>');
-    $('again').onclick=newGame;
+    $('again').onclick=$('newGame').onclick;
+    if(practice) $('again').textContent='Try again';
     $('review').onclick=()=>modal.close();
   }
   function undo() {
@@ -255,6 +266,11 @@
   }
   function draw() {
     renderBoard(); renderPlayers(); updateAnalysis();
+    if(practice) {
+      const success=frames[5]?.move.enPassant;
+      $('lesson').textContent=view<4?'Review the moves leading to d5':view===4?
+        'En passant · Move e5 to d6':success?'En passant! The d5 pawn is gone.':'The chance has passed. Try again.';
+    }
     $('undo').disabled=!canUndo() || !atEnd();
     $('resign').disabled=!!result;
     $('hint').disabled=!!showing().result || atEnd() && (!!result || isBot());
@@ -270,9 +286,15 @@
     el.className='sq';
     return el;
   });
+  // For en passant the captured pawn is beside us, one rank off the landing square.
+  const epPawn=m=>(m.from & 56) | (m.to & 7);
+  function epDescription(m) {
+    return 'En passant · '+R.coord(m.from)+' → '+R.coord(m.to)+' captures '+R.coord(epPawn(m));
+  }
   function renderBoard() {
     const frame=showing(), {state,move,check}=frame;
     const targets=selected===null?[]:frame.legal.filter(m=>m.from===selected);
+    const ep=targets.find(m=>m.enPassant);
     const order=flipped?squares.slice().reverse():squares;
     if(board.firstChild!==order[0]) board.replaceChildren(...order);
     for(let i=0;i<64;i++) {
@@ -288,10 +310,17 @@
         classes.push('legal');
         if(prefs.dots) classes.push(target.capture?'capture':'dot');
       }
+      const epVictim=ep && i===epPawn(ep);
+      if(epVictim) classes.push('legal');
+      if(prefs.dots && epVictim) classes.push('ep-victim');
+      if(prefs.dots && target?.enPassant) classes.push('ep-target');
       if(check && i===(state.turn==='w'?state.wk:state.bk)) classes.push('in-check');
       square.className=classes.join(' ');
       square.tabIndex=i===focusSquare?0:-1;
-      square.setAttribute('aria-label',coord+(code?' '+C.color(C.side(code))+' '+names[code.toLowerCase()]:'')+(target?' legal move':''));
+      const detail=epVictim || target?.enPassant ? epDescription(ep) : '';
+      square.title=detail;
+      square.setAttribute('aria-label',coord+(code?' '+C.color(C.side(code))+' '+names[code.toLowerCase()]:'')+
+        (detail?' '+detail:target?' legal move':''));
       square.setAttribute('aria-pressed',String(selected===i));
       const key=(code||'-')+String(prefs.coords)+flipped;
       if(square.dataset.draw!==key) {
@@ -302,15 +331,24 @@
     }
     renderOverlay();
   }
+  let markedFrame,markedGrade,markedFlip;
   function renderOverlay() {
     const f=showing();
-    overlay.replaceChildren();
     for(const s of board.querySelectorAll('.error-move')) s.classList.remove('error-move');
     if(f.move && prefs.badges && C.errors.has(f.grade)) {
       squares[f.move.to].classList.add('error-move');
       squares[f.move.from].classList.add('error-move');
     }
-    if(f.move && f.grade && prefs.badges && !hint && selected===null) {
+    $('hint').classList.toggle('on',hint);
+    // Background analysis and square selection must not restart a badge mid-pop.
+    overlay.style.visibility=selected!==null?'hidden':'visible';
+    const showMark=f.move && f.grade && prefs.badges && !hint;
+    if(showMark && markedFrame===f && markedGrade===f.grade && markedFlip===flipped) return;
+    overlay.replaceChildren();
+    markedFrame=showMark?f:null;
+    markedGrade=f.grade;
+    markedFlip=flipped;
+    if(showMark) {
       const marks=f.result?.reason==='Checkmate' ? kingMarks(f.state) : [[f.move.to,badge(f.grade)]];
       for(const [square,html] of marks) {
         const {x,y}=point(square);
@@ -322,7 +360,6 @@
         if(y===0) el.classList.add('at-top');
       }
     }
-    $('hint').classList.toggle('on',hint);
     if(hint && f.analysis?.best) {
       const m=C.byUci(f,f.analysis.best);
       if(!m) return;
@@ -390,6 +427,13 @@
   };
   switchRatings(category);
 
+  let previousList,previousFeedback;
+  const displayedGrades=new WeakMap();
+  function pulse(el) {
+    if(motion()) el.animate([
+      {scale:'1',opacity:.65},{scale:'1.16',opacity:1,offset:.36},{scale:'1',opacity:1}
+    ],{duration:400,easing:'ease-out'});
+  }
   function updateAnalysis() {
     const frame=showing();
     const a=frame.analysis;
@@ -400,6 +444,7 @@
     }
     for(const counter of $('counts').querySelectorAll('.count')) {
       const total=counts[counter.dataset.count]||0;
+      if(total>Number(counter.textContent)) pulse(counter);
       counter.textContent=total;
       counter.classList.toggle('played',!!total);
     }
@@ -412,15 +457,21 @@
     if(extreme && extreme!==lastExtreme) switchRatings('Extreme');
     lastExtreme=extreme;
     const evaluation=$('evaluation');
-    const shown=view===0 ? {score:0,mate:null} : a || frames[view-1]?.analysis;
+    const shown=view===0 ? {score:0,mate:null} : a;
     const score=shown?.score||0;
     evaluation.classList.toggle('flipped',flipped);
-    evaluation.classList.toggle('negative',score<0);
-    const share=shown?.mate!=null ? (score>0?100:0) : 50+46*Math.tanh(score/520);
-    evaluation.style.setProperty('--share',share+'%');
-    const wide=document.documentElement.dataset.bar==='top';
-    const formatted=wide && shown && shown.mate==null ? (score/100).toFixed(2) : C.scoreText(shown,true);
-    $('evalValue').textContent=!a && view?'…':formatted;
+    // Hold the last measured position while the worker catches up. Only move
+    // the boundary when the displayed position actually gets a score.
+    const value=$('evalValue');
+    if(shown) {
+      evaluation.classList.toggle('negative',score<0);
+      const share=shown.mate!=null ? (score>0?1:0) : .5+.46*Math.tanh(score/520);
+      evaluation.style.setProperty('--share',share);
+      const wide=document.documentElement.dataset.bar==='top';
+      const formatted=wide && shown.mate==null ? (score/100).toFixed(2) : C.scoreText(shown,true);
+      if(value.textContent!==formatted && view) pulse(value);
+      value.textContent=formatted;
+    } else value.textContent='…';
     const label=frame.result?.winner?C.color(frame.result.winner)+' wins by checkmate':
       view && !a?'Evaluating':score===0?'Equal position':(score>0?'White':'Black')+' ahead · '+C.scoreText(shown);
     evaluation.title=label;
@@ -442,9 +493,19 @@
         html+='</div>';
       }
     }
-    const scroll=list.scrollTop;
-    list.innerHTML=html;
-    list.scrollTop=scroll;
+    if(previousList!==html) {
+      previousList=html;
+      const scroll=list.scrollTop;
+      list.innerHTML=html;
+      list.scrollTop=scroll;
+      for(const cell of list.querySelectorAll('[data-ply]')) {
+        const f=frames[+cell.dataset.ply];
+        if(f.grade && displayedGrades.get(f)!==f.grade) {
+          cell.querySelector('.badge')?.classList.add('appearing');
+          displayedGrades.set(f,f.grade);
+        }
+      }
+    }
     const current=list.querySelector('.current');
     if(current) {
       const r=current.getBoundingClientRect(), box=list.getBoundingClientRect();
@@ -454,10 +515,13 @@
     const feedback=$('feedback');
     feedback.hidden=!view && atEnd() && !result;
     let htmlFeedback='';
+    const ep=prefs.dots && frame.legal.find(m=>m.enPassant && m.from===selected);
     if(atEnd() && result) {
       htmlFeedback=resultBadge(result)+'<span>'+outcome()+' · '+result.reason+'</span>';
     } else if(!atEnd()) {
       htmlFeedback='<span>'+(view ? frame.san+' · '+(frame.grade||'Analyzing')+' · '+C.scoreText(a):'Starting position')+'</span><button id="live">Return to game</button>';
+    } else if(ep) {
+      htmlFeedback='<span>'+epDescription(ep)+'</span>';
     } else if(hint && a?.best) {
       const m=C.byUci(frame,a.best);
       htmlFeedback='<span>Try '+R.san(frame.state,m,frame.legal)+' · '+R.coord(m.from)+' → '+R.coord(m.to)+'</span>';
@@ -470,7 +534,10 @@
       htmlFeedback=badge(f.grade)+'<span>'+f.san+' · '+(f.book||f.grade||'Analyzing…')+'</span>';
       if(corrective && best && prev.analysis.best!==f.uci) htmlFeedback+='<button id="better">Try '+R.san(prev.state,best,prev.legal)+'</button>';
     }
-    feedback.innerHTML=htmlFeedback;
+    if(previousFeedback!==htmlFeedback) {
+      previousFeedback=htmlFeedback;
+      feedback.innerHTML=htmlFeedback;
+    }
     if($('live')) $('live').onclick=()=>go(frames.length-1);
     if($('better')) $('better').onclick=()=>{
       go(view-(botSide() && frame.state.turn===config.side && view>1?2:1));
@@ -491,13 +558,31 @@
     const x=Math.floor((e.clientX-b.left)*8/b.width), y=Math.floor((e.clientY-b.top)*8/b.height);
     return x<0||x>=8||y<0||y>=8?null:facing(8*y+x);
   }
+  function movesTo(from,to) {
+    if(from===null || to===null) return [];
+    const f=last();
+    // Tapping or dropping on the adjacent pawn is a shortcut for the same
+    // legal diagonal capture. Never create a move outside the rules engine.
+    const moves=f.legal.filter(m=>m.from===from && (m.to===to || (m.enPassant && epPawn(m)===to)));
+    if(!moves.length) {
+      const {board,turn,ep}=f.state, white=turn==='w', step=white?-8:8;
+      if(board[from]===(white?'P':'p') && (from>>3)===(white?3:4) && Math.abs((from&7)-(to&7))===1) {
+        const beside=(from&56)|(to&7);
+        if(board[beside]===(white?'p':'P') && (to===beside || (to===beside+step && !board[to]))) {
+          toast(ep===beside+step?'En passant would leave your king in check.':
+            'En passant is only possible right after that pawn advances two squares.');
+        }
+      }
+    }
+    return moves;
+  }
   function select(i) {
     if(!canPlay()) {
       if(!atEnd()) toast('Return to the latest move to play.');
       return;
     }
     const f=last();
-    const candidates=f.legal.filter(m=>m.from===selected && m.to===i);
+    const candidates=movesTo(selected,i);
     if(candidates.length>1) { promote(candidates); return; }
     if(candidates.length) { play(candidates[0]); return; }
     const code=f.state.board[i];
@@ -543,10 +628,10 @@
     release();
     if(!drag) { if(repeat) select(from); return; }
     if(!canPlay()) return;
-    const moves=last().legal.filter(m=>m.from===from && m.to===to);
+    const moves=movesTo(from,to);
     if(moves.length>1) promote(moves);
-    else if(moves.length) play(moves[0],false,false);
-    else { selected=null; renderBoard(); }
+    else if(moves.length) play(moves[0],false,moves[0].to!==to);
+    else { selected=null; renderBoard(); updateAnalysis(); }
   });
   board.addEventListener('pointercancel',release);
   board.addEventListener('lostpointercapture',release);
@@ -658,15 +743,17 @@
   $('settings').onclick=()=>{
     dialog('Settings','<div class="field"><label for="theme">Board color</label><select id="theme"><option value="classic">Classic green</option><option value="sage">Sage</option><option value="coast">Coast</option><option value="walnut">Walnut</option></select></div>'+
       '<div class="field"><label for="bar">Evaluation bar</label><select id="bar"><option value="auto">Auto · top on small screens</option><option value="top">Above the board</option><option value="left">Left of the board</option></select></div>'+
-      [['coords','Board coordinates'],['dots','Legal move dots'],['badges','Move ratings on the board']].map(([id,label])=>
-        '<label class="toggle"><input type="checkbox" id="'+id+'" '+(prefs[id]?'checked':'')+'>'+label+'</label>').join('')+
+      [['coords','Board coordinates'],['dots','Legal move dots'],['badges','Move ratings on the board'],['motion','Animate pieces, ratings and evaluation']].map(([id,label])=>
+        '<label class="toggle"><input type="checkbox" id="'+id+'" '+((id==='motion'?motion():prefs[id])?'checked':'')+'>'+label+'</label>').join('')+
       '<button id="done" class="primary">Done</button>');
     $('theme').value=prefs.theme;
     $('bar').value=prefs.bar;
     for(const el of modal.querySelectorAll('select,input')) el.onchange=()=>{
       prefs[el.id]=el.type==='checkbox'?el.checked:el.value;
+      if(el.id==='motion') applyMotion();
       document.documentElement.dataset.theme=prefs.theme;
-      write(prefKey,prefs); renderBoard(); placeBar();
+      if(!practice) write(prefKey,prefs);
+      renderBoard(); placeBar();
     };
     $('done').onclick=()=>modal.close();
   };
@@ -728,6 +815,7 @@
     dialog('How to play','<p><strong>White moves first.</strong> Drag a piece or select it and tap a highlighted square. Capture by landing on an opponent’s piece. Trap their king in check to win.</p>'+
       '<p><strong>Pieces</strong> · Rooks move straight, bishops diagonally, and queens do both. A knight moves two squares along one axis and one across. Kings move one square.</p>'+
       '<p><strong>Pawns</strong> · Move forward one square, or two on the first move. Capture one square diagonally forward. Reach the other end to promote.</p>'+
+      '<p><strong>En passant</strong> · If a pawn advances two squares and lands beside yours, you can capture it on your very next move. For example, after Black plays d7 to d5 beside your pawn on e5, move to d6 (marked e.p.) or tap the pawn on d5. Your king must stay safe. <a href="?practice=en-passant" target="_blank" rel="noopener">Practice en passant</a></p>'+
       '<p><strong>Practice</strong> · The timer starts after White’s first move. Choose ∞ in New game for untimed play. Threefold repetition and the fifty-move rule trigger a draw automatically.</p>'+
       '<p><strong>Controls</strong> · Use ← and → to review, H for a hint, F to flip and U to undo. Click the evaluation bar or the information icon beside Move ratings for details.</p>'+
       '<button class="primary" id="understood">Got it</button>');
@@ -736,9 +824,23 @@
 
   narrow.addEventListener('change',placeBar);
   placeBar();
-  const save=read(storageKey);
-  try { reset(save?.config||defaults,save); }
-  catch(error) { if(!save) throw error; reset(defaults); }
+  if(practice) {
+    // Replay real moves so the temporary capture right comes from normal gameplay.
+    // This untimed board never writes to the player's saved game or preferences.
+    const exercise=()=>{
+      const clock={w:0,b:0};
+      const game=[null,'e2e4','a7a6','e4e5','d7d5'].map(uci=>({uci,clocks:clock}));
+      reset({...defaults,mode:'local',time:0},{game,clock,flipped:false,ratingVersion:2});
+    };
+    $('lesson').hidden=false;
+    $('newGame').textContent='Try again';
+    $('newGame').onclick=exercise;
+    exercise();
+  } else {
+    const save=read(storageKey);
+    try { reset(save?.config||defaults,save); }
+    catch(error) { if(!save) throw error; reset(defaults); }
+  }
   setInterval(tick,200);
   window.addEventListener('pagehide',()=>{tick();record()});
 })();

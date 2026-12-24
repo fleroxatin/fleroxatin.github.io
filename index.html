@@ -7,18 +7,19 @@
   <meta name="description" content="Play chess against the computer or a friend on one board. Get a live evaluation and a rating for every move.">
   <title>Knightline · Play chess</title>
   <link rel="icon" href="knight.svg?v=3" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
   <script defer src="rules.js"></script>
   <script defer src="art.js?v=3"></script>
   <script defer src="openings.js"></script>
   <script defer src="marks.js?v=5"></script>
   <script defer src="coach.js?v=5"></script>
-  <script defer src="app.js?v=5"></script>
+  <script defer src="app.js?v=6"></script>
 </head>
 <body>
   <h1 class="sr">Knightline</h1>
   <main>
     <section class="arena" aria-label="Game">
+      <div id="lesson" role="status" hidden></div>
       <div class="player" id="top"></div>
       <div class="playfield">
         <button id="evaluation" aria-label="Position evaluation" title="Position evaluation">

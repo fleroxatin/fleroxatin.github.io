@@ -38,6 +38,8 @@ button.primary:not(:disabled):hover { background:#bedf88; color:#0d281b }
 .primary .icon { stroke-width:2.6; width:19px }
 main { margin-block:max(9px, (100svh - var(--bar-h) - var(--head) - var(--size) - var(--row) * 2 - 1px) * .42) 0; align-items:stretch; padding-bottom:10px }
 .arena { width:calc(var(--size) + var(--lane) + var(--rail)); flex-shrink:0 }
+dialog a,#lesson { color:var(--mint); font-weight:650 }
+#lesson { text-align:center; font-size:14px; margin:0 0 9px }
 .player { margin-left:calc(var(--lane) + var(--rail)); display:flex; height:var(--row); align-items:flex-start; gap:10px }
 #top { padding-bottom:clamp(9px,1.52vh,14px) }
 #bottom { padding-top:clamp(9px,1.52vh,14px) }
@@ -74,6 +76,12 @@ main { margin-block:max(9px, (100svh - var(--bar-h) - var(--head) - var(--size) 
 .sq.in-check::before { inset:0; background:radial-gradient(#ea4e42 5%,#f05a48b8 48%,transparent 72%) }
 .sq.dot::after { border-radius:100%; width:29%; aspect-ratio:1; background:#1e362f38 }
 .sq.capture::after { border-radius:100%; inset:0; box-shadow:inset 0 0 0 calc(var(--size) / 105) #1e362f40 }
+.sq.ep-target::after {
+  content:"e.p."; inset:19% 11%; border-radius:50%; display:grid; place-items:center;
+  color:#fff; background:#214739eb; box-shadow:0 0 0 2px #ffffff9c;
+  font:750 clamp(10px,25cqi,22px)/1 "Segoe UI",Arial,sans-serif; padding-bottom:5%;
+}
+.sq.ep-victim::after { inset:4%; border:clamp(2px,4cqi,4px) dashed #234835ab; border-radius:50% }
 .coord { position:absolute; pointer-events:none; font-weight:700; font-size:clamp(9px,20.6cqi,22px); font-weight:600; line-height:1; opacity:1 }
 .rank { top:9.3%; left:6.4% }
 .file { bottom:5.7%; right:6.2% }
@@ -92,11 +100,14 @@ main { margin-block:max(9px, (100svh - var(--bar-h) - var(--head) - var(--size) 
 #overlay>.arrow { width:100%; height:100%; position:absolute; inset:0 }
 #evaluation { width:var(--rail); flex:none; display:block; position:relative; overflow:hidden; border-radius:3px; background:#454441; font-variant-numeric:tabular-nums }
 #evaluation:hover { background:#424548 }
-#evalFill { background:#fafaf9; height:var(--share,50%); position:absolute; inset:auto 0 0; transition:height .35s,width .35s }
+#evalFill {
+  background:#fafaf9; position:absolute; inset:0; transform-origin:bottom;
+  transform:scaleY(var(--share,.5)); transition:transform .64s cubic-bezier(.22,.72,.22,1);
+}
 #midpoint { position:absolute; width:100%; height:2px; top:calc(50% - 1px); left:0; border-inline:5px solid #8b8e93 }
 #evalValue { position:absolute; left:0; bottom:6px; color:#1d1e20; width:100%; font-size:12px; letter-spacing:-.5px; line-height:1; font-weight:800 }
 #evaluation.negative #evalValue { top:6px; bottom:auto; color:white }
-#evaluation.flipped #evalFill { top:0; bottom:auto }
+#evaluation.flipped #evalFill { transform-origin:top }
 #evaluation.flipped #evalValue { bottom:auto; top:6px }
 #evaluation.negative.flipped #evalValue { top:auto; bottom:6px }
 aside { width:var(--side); display:flex; flex-direction:column; gap:clamp(8px,1.4vh,13px); min-width:0; height:calc(var(--size) + var(--bar-h) + var(--row) * 2); --col:clamp(39px,3.7vw,52px); --in:clamp(16px,1.6vw,24px) }
@@ -159,13 +170,23 @@ h2 .icon { color:var(--mint); width:21px }
 .move-row .badge:is([aria-label="Disaster"],[aria-label="Atrocious"],[aria-label="Catastrophic"]) { --b:24px }
 .definition .badge { --b:30px }
 .badge .icon { height:67%; width:67% }
-#overlay .badge { --b:clamp(21px,calc(var(--size) / 17),48px); --move-x:-75%; --move-y:-31%; transform:translate(var(--move-x),var(--move-y)); position:absolute; border:0; box-shadow:0 1px 4px #211c1940; animation:pop .19s ease-out; font-weight:900; letter-spacing:-.06em; font-size:calc(var(--b) * .69) }
+#overlay .badge { --b:clamp(21px,calc(var(--size) / 17),48px); --move-x:-75%; --move-y:-31%; translate:var(--move-x) var(--move-y); position:absolute; border:0; box-shadow:0 1px 4px #211c1940; font-weight:900; letter-spacing:-.06em; font-size:calc(var(--b) * .69) }
 #overlay .badge.at-edge { --move-x:-95% }
 #overlay .badge.at-top { --move-y:4% }
 #board .sq.error-move:not(.selected) { background:#e49745 }
 #board .sq.dark.error-move:not(.selected) { background:#c47d38 }
 #board .sq.error-move .coord { color:#fff2ce }
-@keyframes pop { from { scale:.65; opacity:.1 } }
+#overlay .badge,.mini-sq .badge,.game-result .badge,.badge.appearing,#feedback .badge,.own-mark .badge {
+  animation:badge-in .43s cubic-bezier(.22,.68,.38,1) both;
+}
+#overlay .crown,.mini-sq .crown { animation-delay:.09s }
+.badge.appearing,#feedback .badge,.own-mark .badge { animation-duration:.33s }
+@keyframes badge-in {
+  0% { opacity:0; transform:translateY(22%) scale(.22) rotate(-12deg) }
+  47% { opacity:1; transform:translateY(-4%) scale(1.2) rotate(3deg) }
+  73% { transform:scale(.94) rotate(-1deg) }
+  100% { opacity:1; transform:none }
+}
 .history { border-top:1px solid var(--line); min-height:0; flex:1; display:flex; flex-direction:column }
 .history-head { justify-content:space-between; padding:0 var(--in); min-height:clamp(40px,6vh,58px) }
 .history-head button { margin-right:-6px }
@@ -274,8 +295,8 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--mint) }
 :root[data-bar="top"] { --lane:0px; --rail:0px; --bar-h:clamp(17px,4.9vw,26px) }
 :root[data-bar="top"] .playfield { flex-direction:column; gap:0 }
 :root[data-bar="top"] #evaluation { height:var(--bar-h); width:100%; border-radius:0; background:#41403e }
-:root[data-bar="top"] #evalFill { width:var(--share,50%); height:100%; top:0; left:0; right:auto }
-:root[data-bar="top"] .flipped #evalFill { right:0; left:auto }
+:root[data-bar="top"] #evalFill { transform:scaleX(var(--share,.5)); transform-origin:left }
+:root[data-bar="top"] .flipped #evalFill { transform-origin:right }
 :root[data-bar="top"] #midpoint { display:none }
 :root[data-bar="top"] #evaluation #evalValue {
   inset:0 auto 0 7px; display:flex; align-items:center; width:auto;
@@ -301,6 +322,6 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--mint) }
   .controls { height:52px }
   .extreme-info span { display:none }
 }
-@media (prefers-reduced-motion:reduce) {
-  *,*::before,*::after { transition:none!important; animation:none!important }
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {
+  transition:none!important; animation:none!important;
 }
