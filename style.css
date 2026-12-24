@@ -48,6 +48,8 @@ main { margin-block:max(12px, (100svh - var(--head) - var(--size) - var(--row) *
 .turn { border-radius:100%; width:8px; height:8px; background:var(--mint); flex:none; box-shadow:0 0 0 4px #85d9a813 }
 .status { color:var(--mint); font-size:13px; font-weight:600 }
 .status.check { color:#ff9484 }
+.own-mark { display:inline-flex; align-items:center; gap:5px; color:#d1d6d9; font-size:13px; font-weight:550; white-space:nowrap }
+.own-mark .badge { --b:19px }
 .clock { margin-left:auto; padding:0 13px; height:90%; background:#2c2f31; color:#dbdddf; display:flex; align-items:center; justify-content:center; gap:10px; border-radius:8px; font-size:clamp(21px,2.85vh,27px); font-weight:650; font-variant-numeric:tabular-nums; letter-spacing:.1px; line-height:1; min-width:109px }
 .clock.active { background:#f1f3ef; color:#1d2022 }
 .clock .icon { width:.77em; height:.77em; opacity:.74 }
@@ -184,6 +186,10 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--mint) }
 }
 @media (max-width:860px) {
   :root { --size:min(640px,100vw - 2 * var(--pad) - var(--lane) - var(--rail)); --width:calc(var(--size) + var(--lane) + var(--rail)); --head:62px; --row:51px; --lane:9px; --rail:21px; --pad:12px }
+  .topbar,main { max-width:calc(100% - var(--pad) * 2) }
+  .arena { width:100% }
+  #evaluation { flex-shrink:0 }
+  #boardFrame { width:calc(100% - var(--lane) - var(--rail)); height:auto; aspect-ratio:1 }
   main { flex-direction:column; margin:16px auto 0; gap:15px; padding-bottom:20px }
   #top { padding-bottom:10px }
   #bottom { padding-top:10px }
@@ -221,6 +227,8 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--mint) }
   .controls { height:55px }
   .player-info:has(.status) .level { display:none }
   .player-info strong { font-size:14px }
+  .own-mark { font-size:11px; gap:4px }
+  .own-mark .badge { --b:16px }
   #evalValue { font-size:10px }
   dialog { padding:18px }
 }

@@ -72,6 +72,7 @@
     view=frames.length-1;
     focusSquare=R.index(flipped?'e7':'e2');
     selected=null; hint=false; anchor=performance.now();
+    $('announcement').textContent='';
     draw();
     record();
     analyse();
@@ -152,7 +153,9 @@
       if(clock[side]===0) {
         const opponent=C.other(side);
         const pieces=last().state.board.filter(p=>p && C.side(p)===opponent && p.toLowerCase()!=='k');
-        result=pieces.length ? {reason:'Time out',winner:opponent} : {reason:'Time out against a lone king',winner:null};
+        const loneKing=last().state.board.every(p=>!p || C.side(p)!==side || p.toLowerCase()==='k');
+        const cannotMate=!pieces.length || (loneKing && pieces.length===1 && /[bn]/i.test(pieces[0]));
+        result=cannotMate ? {reason:'Time out without mating material',winner:null} : {reason:'Time out',winner:opponent};
         finish();
       }
     }
@@ -309,6 +312,7 @@
       const bot=side===botSide(), active=side===turn && (!result || !atEnd());
       const adv=side==='w'?balance:-balance;
       const taken=captures[side].sort((a,b)=>C.value(a)-C.value(b)).map(piece).join('');
+      const ownGrade=botSide() && !bot && atEnd() && view>1 && turn===side && frames[view-1].grade;
       let status='';
       if(!atEnd() && active) status='Review';
       else if(result && atEnd() && (side===result.winner || !result.winner && side===turn)) status=result.winner?'Winner':'Draw';
@@ -319,6 +323,7 @@
         (bot?'<span class="level">'+config.level+'</span>':'')+
         (active && !status?'<span class="turn" aria-label="To move"></span>':'')+
         (status?'<span class="status '+(status==='Check'?'check':'')+'">'+status+'</span>':'')+
+        (ownGrade?'<span class="own-mark">'+badge(ownGrade)+ownGrade+'</span>':'')+
         '<span class="captures">'+taken+(adv>0?'<b>+'+adv+'</b>':'')+'</span></div>'+
         '<div class="clock'+(active?' active':'')+'">'+icon('clock')+'<span id="time-'+side+'"></span></div>';
     }
@@ -349,7 +354,8 @@
     const share=shown?.mate!=null ? (score>0?100:0) : 50+46*Math.tanh(score/520);
     $('evalFill').style.height=share+'%';
     $('evalValue').textContent=!a && view?'…':C.scoreText(shown,true);
-    const label=view && !a?'Evaluating':score===0?'Equal position':(score>0?'White':'Black')+' ahead · '+C.scoreText(shown);
+    const label=frame.result?.winner?C.color(frame.result.winner)+' wins by checkmate':
+      view && !a?'Evaluating':score===0?'Equal position':(score>0?'White':'Black')+' ahead · '+C.scoreText(shown);
     evaluation.title=label;
     evaluation.setAttribute('aria-label','Position evaluation. '+label);
     renderOverlay();
