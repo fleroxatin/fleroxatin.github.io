@@ -39,7 +39,7 @@ button.primary:not(:disabled):hover { background:#bedf88; color:#0d281b }
 main { margin-block:max(9px, (100svh - var(--bar-h) - var(--head) - var(--size) - var(--row) * 2 - 1px) * .42) 0; align-items:stretch; padding-bottom:10px }
 .arena { width:calc(var(--size) + var(--lane) + var(--rail)); flex-shrink:0 }
 dialog a,#lesson { color:var(--mint); font-weight:650 }
-#lesson { text-align:center; font-size:14px; margin:0 0 9px }
+#lesson { text-align:center; font-size:14px; line-height:18px; margin:0 0 9px }
 .player { margin-left:calc(var(--lane) + var(--rail)); display:flex; height:var(--row); align-items:flex-start; gap:10px }
 #top { padding-bottom:clamp(9px,1.52vh,14px) }
 #bottom { padding-top:clamp(9px,1.52vh,14px) }
@@ -290,6 +290,10 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--mint) }
 @media (max-width:360px) {
   .clock .icon { display:none }
   .clock { min-width:66px }
+}
+@media (min-width:861px) {
+  :root:has(#lesson:not([hidden])) { --head:29px }
+  main:has(#lesson:not([hidden])) aside { margin-top:27px }
 }
 /* A horizontal evaluation strip keeps the board full width on small screens. */
 :root[data-bar="top"] { --lane:0px; --rail:0px; --bar-h:clamp(17px,4.9vw,26px) }
