@@ -37,10 +37,21 @@
     $('toast').hidden=false;
     toastTimer=setTimeout(()=>$('toast').hidden=true,2300);
   }
-  function badge(label) {
+  function badge(label,side) {
     if(!Object.hasOwn(C.ratings,label)) return '';
     const [mark,tone]=C.ratings[label];
-    return '<i class="badge" style="--tone:'+tone+'" title="'+label+'" aria-label="'+label+'">'+Marks.svg(mark)+'</i>';
+    const variant=label==='Checkmate' && side ? ' mate-'+side : '';
+    return '<i class="badge'+variant+'" style="--tone:'+tone+'" title="'+label+'" aria-label="'+label+'">'+Marks.svg(mark)+'</i>';
+  }
+  function kingMarks(state) {
+    const loser=state.turn, winner=C.other(loser);
+    const winSquare=winner==='w'?state.wk:state.bk;
+    const lossSquare=loser==='w'?state.wk:state.bk;
+    const crown='<i class="badge crown" aria-label="'+C.color(winner)+' wins">'+Marks.svg('crown')+'</i>';
+    return new Map([[winSquare,crown],[lossSquare,badge('Checkmate',loser)]]);
+  }
+  function resultBadge(gameResult) {
+    return gameResult?.reason==='Checkmate' ? badge('Checkmate',gameResult.winner) : '';
   }
 
   function record() {
@@ -67,7 +78,9 @@
         }
         last().clocks=item.clocks;
         last().analysis=item.analysis;
-        last().grade=Object.hasOwn(C.ratings,item.grade) ? item.grade : null;
+        // Reconstruct mate from the board even if an older save called it Best.
+        last().grade=last().result?.reason==='Checkmate' ? 'Checkmate' :
+          Object.hasOwn(C.ratings,item.grade) ? item.grade : null;
         if(i && save.ratingVersion!==2) {
           const previous=frames[i-1];
           if(previous.analysis?.lines?.length || C.groups.Extreme.includes(C.grade(previous,last()))) {
@@ -219,7 +232,7 @@
     clearTimeout(botTimer); botTimer=null;
     release();
     go(frames.length-1); record();
-    dialog(outcome(),'<p>'+result.reason+' · '+(result.winner==='w'?'1–0':result.winner==='b'?'0–1':'½–½')+'</p>'+
+    dialog(outcome(),'<p class="game-result">'+resultBadge(result)+result.reason+' · '+(result.winner==='w'?'1–0':result.winner==='b'?'0–1':'½–½')+'</p>'+
       '<button class="primary" id="again">New game</button><button class="secondary" id="review">Review game</button>');
     $('again').onclick=newGame;
     $('review').onclick=()=>modal.close();
@@ -298,12 +311,16 @@
       squares[f.move.from].classList.add('error-move');
     }
     if(f.move && f.grade && prefs.badges && !hint && selected===null) {
-      const {x,y}=point(f.move.to);
-      overlay.innerHTML=badge(f.grade);
-      overlay.firstChild.style.left=(x+1)*12.5+'%';
-      overlay.firstChild.style.top=y*12.5+'%';
-      if(x===7) overlay.firstChild.classList.add('at-edge');
-      if(y===0) overlay.firstChild.classList.add('at-top');
+      const marks=f.result?.reason==='Checkmate' ? kingMarks(f.state) : [[f.move.to,badge(f.grade)]];
+      for(const [square,html] of marks) {
+        const {x,y}=point(square);
+        overlay.insertAdjacentHTML('beforeend',html);
+        const el=overlay.lastElementChild;
+        el.style.left=(x+1)*12.5+'%';
+        el.style.top=y*12.5+'%';
+        if(x===7) el.classList.add('at-edge');
+        if(y===0) el.classList.add('at-top');
+      }
     }
     $('hint').classList.toggle('on',hint);
     if(hint && f.analysis?.best) {
@@ -420,7 +437,7 @@
           const f=frames[j];
           if(!f) break;
           html+='<button data-ply="'+j+'" class="'+(view===j?'current':'')+'" title="'+(f.book||f.grade||'Analyzing')+'">'+
-            f.san+(f.grade?badge(f.grade):'<span class="pending">…</span>')+'</button>';
+            f.san+(f.grade?badge(f.grade,f.result?.winner):'<span class="pending">…</span>')+'</button>';
         }
         html+='</div>';
       }
@@ -438,7 +455,7 @@
     feedback.hidden=!view && atEnd() && !result;
     let htmlFeedback='';
     if(atEnd() && result) {
-      htmlFeedback='<span>'+outcome()+' · '+result.reason+'</span>';
+      htmlFeedback=resultBadge(result)+'<span>'+outcome()+' · '+result.reason+'</span>';
     } else if(!atEnd()) {
       htmlFeedback='<span>'+(view ? frame.san+' · '+(frame.grade||'Analyzing')+' · '+C.scoreText(a):'Starting position')+'</span><button id="live">Return to game</button>';
     } else if(hint && a?.best) {
@@ -665,8 +682,8 @@
     const examples=[
       {state:start,button:'Start',text:'White can checkmate immediately. Compare the two queen moves.'},
       {...mistake,button:'Qd4',label:'Extinction',text:'The queen blocks the black king’s last escape. Black has only one legal move, pushing the pawn to g2.'},
-      {...step(mistake.state,'g3g2'),button:'…g2#',label:'Best',text:'Black’s pawn checks the king. White cannot capture it or escape. Black had no choice but to win.'},
-      {...step(start,'d8h8'),button:'Qh8#',label:'Best',text:'From the starting position, Qh8 gives immediate checkmate. White wins instead.'}
+      {...step(mistake.state,'g3g2'),button:'…g2#',label:'Checkmate',text:'Black’s pawn checks the king. White cannot capture it or escape. Black had no choice but to win.'},
+      {...step(start,'d8h8'),button:'Qh8#',label:'Checkmate',text:'From the starting position, Qh8 gives immediate checkmate. White wins instead.'}
     ];
     dialog('Extinction','<div id="exampleBoard" role="img"></div><div class="choices" id="exampleSteps">'+
       examples.map((item,i)=>'<button data-step="'+i+'">'+item.button+'</button>').join('')+'</div><p id="exampleText"></p>');
@@ -674,12 +691,13 @@
       const {state,m,label,text}=examples[i];
       const board=$('exampleBoard');
       board.setAttribute('aria-label',examples[i].button+'. '+text);
+      const markers=label==='Checkmate'?kingMarks(state):new Map(m?[[m.to,badge(label)]]:[]);
       board.innerHTML=state.board.map((p,n)=>{
         const dark=((n>>3)+n)%2;
         const changed=m && (m.from===n || m.to===n);
         const active=changed ? (i===1?' error-move':' last'):'';
         return '<div class="mini-sq'+(dark?' dark':'')+active+'">'+(p?piece(p):'')+
-          (n===m?.to?badge(label):'')+'</div>';
+          (markers.get(n)||'')+'</div>';
       }).join('');
       $('exampleText').textContent=text;
       for(const b of $('exampleSteps').children) b.setAttribute('aria-pressed',+b.dataset.step===i);

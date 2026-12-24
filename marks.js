@@ -7,19 +7,19 @@ globalThis.Marks = (() => {
   const question = '<path d="M1 7Q8 0 18 0C28 0 35 5.7 35 15.7c0 13-15 15.5-15 24.5q0 1.8-1.8 1.8H9.6Q8 42 8 40.3v-3.4c0-11.6 13.8-13.9 13.8-20.3 0-6.1-8.7-6.2-14.2-.5q-1.2 1.2-2.3-.3L.6 9.4Q-.3 8 1 7Z"/>'+
     '<rect x="7.1" y="49" width="14.1" height="14" rx="1.6"/>';
 
-  // Keep all five question marks on one line. The narrow versions have
-  // larger dots and wider stems than a scaled-down pair would have.
-  const condensed = '<path d="M0 7Q4 0 10 0q10 0 10 12c0 10-6.6 11.7-6.6 19.6 0 1-.3 1.4-1.1 1.4H6.6Q5.5 33 5.5 31.6V29c0-8.3 6.7-10.6 6.7-16.1 0-5.1-4.3-5.4-9.2.1Z"/>'+
-    '<rect x="5.1" y="38" width="9.2" height="10" rx="1.2"/>';
+  // One full-weight question mark at every size. Negative spacing overlaps
+  // the curves of adjacent marks while the stems and dots remain distinct.
   const punctuation = {
     '!': [bang,15,63,0], '!!': [bang,15,63,10], '!!!': [bang,15,63,9],
-    '?': [question,35,63,0], '??': [question,32,61,3],
-    '???': [condensed,22,54,4], '????': [condensed,17,46,4],
-    '?????': [condensed,14,41,4]
+    '?': [question,36,63,0], '??': [question,37,63,-4.5],
+    '???': [question,32,56,-6], '????': [question,26.5,47,-6],
+    '?????': [question,22,40,-5.25]
   };
   const thumb = '<path d="M38 44c8-6 15-11 17-23q1-5 5-4c8 2 7 11 4 19q-1 4 3 4h8c5 0 6 5 4 9q3 5-1 10 2 4-2 8 0 8-8 8-8 0-21-3l-9-1Z"/>'+
     '<rect x="22" y="42" width="12" height="30" rx="2"/>';
   const shapes = {
+    '#': '<path fill="currentColor" d="M36 19h10l-2 14h15l2-14h10l-2 14h11v10H67l-2 14h12v10H63l-2 14H51l2-14H38l-2 14H26l2-14H17V57h13l2-14H20V33h14ZM42 43l-2 14h15l2-14Z" fill-rule="evenodd"/>',
+    crown: '<path fill="#191916" d="M17 37q-2-6 3-3l16 11 12-23q2-4 4 0l12 23 16-11q5-3 3 3L72 73q-1 3-4 3H32q-3 0-4-3Z"/>',
     diamond: '<path d="M13 38 23 22l9 16Zm14-18h19l-9.5 16Zm14 18 9-16 9 16Zm13-18h19l-9.5 16Zm14 18 9-16 10 16ZM13 41h21l11 43Zm25 0h24L50 88Zm28 0h21L55 84Z"/>',
     star: '<path d="M48 17q2-5 4 0l8 21 21 1q5 .1 2 4L66 57l6 21q1 5-3 3L50 69 31 81q-4 2-3-3l6-21-17-14q-3-4 2-4l21-1Z"/>',
     thumb,
@@ -41,7 +41,7 @@ globalThis.Marks = (() => {
   }
   for(const [mark,[glyph,width,height,gap]] of Object.entries(punctuation)) {
     const first=(100-mark.length*(width+gap)+gap)/2;
-    const [w,h]=glyph===condensed ? [20,48] : [glyph===bang?15:35,63];
+    const [w,h]=[glyph===bang?15:35,63];
     shapes[mark]=Array.from(mark,(_,i)=>place(glyph,first+i*(width+gap),(100-height)/2,width/w,height/h)).join('');
   }
   shapes['?!']=place(question,20,18.5)+place(bang,60,18.5);

@@ -1,18 +1,19 @@
 // Grade positions from White's perspective, then convert changes to the mover's side.
 globalThis.Coach = (() => {
   const R = Rules;
-  // Labels also serve as PGN comments. The first nine remain the main scorecard.
+  // Labels also serve as PGN comments. Mate takes priority over move quality.
   const ratings = {
     Brilliant:['!!','#18aaa4','A top move that offers a valuable piece while keeping a sound position.'],
     Great:['!','#218da9','A standout move when the alternatives are much weaker.'],
-    Best:['star','#9bbd4e','The top engine choice or a checkmating move.'],
+    Best:['star','#9bbd4e','The top move found by the engine.'],
     Excellent:['thumb','#4c9239','Very close to the best move.'],
     Good:['check','#96b18b','Gives up only a small advantage.'],
     Book:['book','#ad8c6d','Follows a known opening line.'],
     Inaccuracy:['?!','#f6bf45','Gives the other side a better chance.'],
     Mistake:['?','#e38d27','Loses a significant advantage or material.'],
     Blunder:['??','#c53330','Loses a major advantage or allows a forced mate.'],
-    Perfect:['diamond','#df8bc8','Delivers checkmate with an underpromotion, en passant or castling.'],
+    Checkmate:['#','#ef6554','Ends the game. The winning king gets a crown and the checkmated king gets a #.'],
+    Perfect:['diamond','#df8bc8','Sets up a forced mate with an underpromotion, en passant or castling.'],
     Outstanding:['!!!','#a474c6','Finds a forced mate beyond one move when the next choice looks no better than equal.'],
     Tricky:['!?','#7265ca','A sound check with a piece the opponent could take for less.'],
     Fine:['fine','#9fa371','The only legal move in the position.'],
@@ -28,7 +29,7 @@ globalThis.Coach = (() => {
     Extinction:['extinction','#a0a2a6','You had checkmate in one. You chose a move that makes every legal reply checkmate you.']
   };
   const groups={
-    Standard:['Brilliant','Great','Best','Excellent','Good','Book','Inaccuracy','Mistake','Blunder'],
+    Standard:['Brilliant','Great','Best','Excellent','Good','Book','Inaccuracy','Mistake','Blunder','Checkmate'],
     Special:['Perfect','Outstanding','Tricky','Fine','Dubious','Miss','Missed Win','Worst Move','Terrible'],
     Extreme:['Disaster','Atrocious','Catastrophic','Public Execution','Extinction']
   };
@@ -49,7 +50,7 @@ globalThis.Coach = (() => {
       frame.uci=R.uci(move);
       frame.book=frames.length<=30 ? Openings.name([...frames.slice(1).map(f=>f.uci),frame.uci]) : '';
       if(frame.book) frame.grade='Book';
-      if(!legal.length && check) frame.grade='Best';
+      if(!legal.length && check) frame.grade='Checkmate';
     }
     let reason='', winner=null;
     if(!legal.length) {
@@ -91,9 +92,7 @@ globalThis.Coach = (() => {
 
   function grade(before,after) {
     const m=after.move;
-    if(after.result?.winner) {
-      return m.castle || m.enPassant || (m.promotion && m.promotion!=='q') ? 'Perfect' : 'Best';
-    }
+    if(after.result?.reason==='Checkmate') return 'Checkmate';
     if(before.legal.length===1) return 'Fine';
     if(after.book) return 'Book';
     if(!before.analysis) return null;
@@ -104,6 +103,7 @@ globalThis.Coach = (() => {
     if(extreme) return extreme;
     if(!after.analysis) return null;
     const end=after.analysis.score*sign;
+    if(end>29000 && (m.castle || m.enPassant || (m.promotion && m.promotion!=='q'))) return 'Perfect';
     const played=lines.find(x=>x.uci===after.uci);
     const loss=Math.max(0,start-end);
     const rootLoss=played ? Math.max(0,start-played.score*sign) : loss;
