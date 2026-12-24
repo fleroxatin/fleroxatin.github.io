@@ -42,14 +42,15 @@ globalThis.Coach = (() => {
   const color = s => s==='w'?'White':'Black';
   const other = s => s==='w'?'b':'w';
   const byUci = (frame,uci) => frame.legal.find(m => R.uci(m)===uci);
-  function next(frames, move) {
-    const prev=frames.at(-1), state=move ? R.play(prev.state,move) : R.start();
+  function next(frames, move, initialState) {
+    const prev=frames.at(-1), state=move ? R.play(prev.state,move) : initialState || R.start();
     const legal=R.legal(state), key=R.key(state), check=R.inCheck(state);
     const frame={state,move,legal,key,check,analysis:null,grade:null};
+    if(!move && initialState) frame.custom=true;
     if(move) {
       frame.san=R.san(prev.state,move,prev.legal);
       frame.uci=R.uci(move);
-      frame.book=frames.length<=30 ? Openings.name([...frames.slice(1).map(f=>f.uci),frame.uci]) : '';
+      frame.book=!frames[0].custom && frames.length<=30 ? Openings.name([...frames.slice(1).map(f=>f.uci),frame.uci]) : '';
       if(frame.book) frame.grade='Book';
       if(!legal.length && check) frame.grade='Checkmate';
     }
@@ -146,7 +147,7 @@ globalThis.Coach = (() => {
     const sign=f.state.turn==='w'?1:-1;
     const random=list=>list[Math.floor(Math.random()*list.length)];
     if(mate!==null && mate*sign>0) return best;
-    const book=Openings.next(frames.slice(1).map(t=>t.uci));
+    const book=frames[0].custom ? [] : Openings.next(frames.slice(1).map(t=>t.uci));
     const useful=book.filter(u=>lines.some(l=>l.uci===u && sign*(f.analysis.score-l.score)<70));
     if(useful.length && (frames.length<=2 || Math.random()<.85)) return random(useful.slice(0,4));
     if(difficulty==='Hard') return best;
@@ -166,9 +167,16 @@ globalThis.Coach = (() => {
   function pgn(frames,result,players,date) {
     const end=!result?'*':result.winner==='w'?'1-0':result.winner==='b'?'0-1':'1/2-1/2';
     const tags={Event:'Knightline',Site:'Local',Date:date,Round:'-',White:players.w,Black:players.b,Result:end};
+    if(frames[0]?.custom) {
+      tags.SetUp='1';
+      tags.FEN=R.fen(frames[0].state);
+    }
     const text=Object.entries(tags).map(([k,v])=>'['+k+' "'+v+'"]').join('\n');
-    const moves=frames.slice(1).map((f,i)=>(i%2?'':(i/2+1)+'. ')+f.san+
-      (f.grade?' {'+f.grade+'}':''));
+    const moves=frames.slice(1).map((f,i)=>{
+      const {turn,fullmove}=frames[i].state;
+      const prefix=turn==='w'?fullmove+'. ':i===0?fullmove+'... ':'';
+      return prefix+f.san+(f.grade?' {'+f.grade+'}':'');
+    });
     return text+'\n\n'+moves.concat(end).join(' ');
   }
   return {ratings,order,selfmates,errors,improvements,side,color,other,value,byUci,next,grade,choose,scoreText,pgn};

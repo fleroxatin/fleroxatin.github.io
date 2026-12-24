@@ -29,13 +29,14 @@
     if(frames?.length) updateAnalysis();
   }
   let config,frames,view,flipped,result,clock,anchor,date;
+  let editing=false;
   let selected=null,press=null,hint=false,focusSquare=R.index('e2'),toastTimer;
   let worker=null,job=null,serial=0,botTimer=null,noWorker=false;
   const last=()=>frames.at(-1), atEnd=()=>view===frames.length-1, showing=()=>frames[view];
   const botSide=()=>config.mode==='bot'?C.other(config.side):null;
   const isBot=()=>!result && last().state.turn===botSide();
   const canPlay=()=>atEnd() && !result && !isBot();
-  const canUndo=()=>frames.length>(practice?5:botSide()==='w'?2:1);
+  const canUndo=()=>frames.length>(practice && !config.startFen?5:botSide()===frames[0].state.turn?2:1);
   const playerName=side=>config.mode==='local'?C.color(side):side===config.side?(prefs.nickname||'You'):'Opponent';
   const facing=index=>flipped?63-index:index;
   const point=i=>({x:facing(i)%8,y:facing(i)>>3});
@@ -84,10 +85,10 @@
   function reset(setup,save=null) {
     cancelJobs();
     config={...setup};
-    flipped=save?save.flipped:config.mode==='bot' && config.side==='b';
+    flipped=save?save.flipped:config.mode==='bot'?config.side==='b':!!config.startFlipped;
     date=save?.date || today();
     clock={w:config.time*60000,b:config.time*60000};
-    frames=[C.next([])];
+    frames=[config.startFen?C.next([],null,R.setup(config.startFen)):C.next([])];
     frames[0].clocks={...clock};
     if(save) {
       for(const [i,item] of save.game.entries()) {
@@ -97,9 +98,9 @@
           frames.push(C.next(frames,move));
         }
         last().clocks=item.clocks;
-        last().analysis=item.analysis;
+        if(!last().result) last().analysis=item.analysis;
         // Reconstruct mate from the board even if an older save called it Best.
-        last().grade=last().result?.reason==='Checkmate' ? 'Checkmate' :
+        last().grade=!i?null:last().result?.reason==='Checkmate' ? 'Checkmate' :
           Object.hasOwn(C.ratings,item.grade) ? item.grade : null;
         if(i && save.ratingVersion!==2) {
           const previous=frames[i-1];
@@ -142,7 +143,7 @@
     job={id,i,frame};
     if(!worker && !noWorker) {
       try {
-        worker=new Worker('worker.js');
+        worker=new Worker('worker.js?v=11');
         worker.onmessage=event=>complete(event.data);
         worker.onerror=event=>{
           event.preventDefault(); noWorker=true; cancelJobs(); analyse();
@@ -157,7 +158,7 @@
       if(globalThis.Engine) setTimeout(fallback,20);
       else {
         const script=document.createElement('script');
-        script.src='engine.js'; script.onload=fallback;
+        script.src='engine.js?v=11'; script.onload=fallback;
         script.onerror=()=>toast('Analysis failed to load. Reload the page to retry.');
         document.head.append(script);
       }
@@ -177,7 +178,7 @@
     analyse();
   }
   function scheduleBot() {
-    if(!isBot() || botTimer!==null || !last().analysis) return;
+    if(editing || !isBot() || botTimer!==null || !last().analysis) return;
     const frame=last();
     botTimer=setTimeout(()=>{
       botTimer=null;
@@ -190,6 +191,7 @@
 
   function tick() {
     const now=performance.now();
+    if(editing) { anchor=now; return; }
     if(!result && frames.length>1 && config.time) {
       const side=last().state.turn;
       clock[side]=Math.max(0,clock[side]-(now-anchor));
@@ -253,6 +255,8 @@
     clearTimeout(botTimer); botTimer=null;
     release();
     go(frames.length-1); record();
+    // Leave the final board and both king markers unobstructed for recording.
+    if(config.startFen) { if(modal.open) modal.close(); return; }
     dialog(outcome(),'<p class="game-result">'+resultBadge(result)+result.reason+' · '+(result.winner==='w'?'1–0':result.winner==='b'?'0–1':'½–½')+'</p>'+
       '<button class="primary" id="again">New game</button><button class="secondary" id="review">Review game</button>');
     $('again').onclick=$('newGame').onclick;
@@ -284,7 +288,8 @@
   }
   function draw() {
     renderBoard(); renderPlayers(); updateAnalysis();
-    if(practice) {
+    $('lesson').hidden=!practice || !!config.startFen;
+    if(!$('lesson').hidden) {
       const success=frames[5]?.move.enPassant;
       $('lesson').textContent=view<4?'Review the moves leading to d5':view===4?
         'En passant · Move e5 to d6':success?'En passant! The d5 pawn is gone.':'The chance has passed. Try again.';
@@ -294,7 +299,9 @@
     $('hint').disabled=!!showing().result || atEnd() && (!!result || isBot());
     $('first').disabled=$('prev').disabled=view===0;
     $('last').disabled=$('next').disabled=atEnd();
-    $('copy').disabled=frames.length===1;
+    $('copy').disabled=frames.length===1 && !config.startFen;
+    $('restart').hidden=!config.startFen;
+    $('restart').disabled=frames.length===1 && !result;
   }
 
   const squares=Array.from({length:64},(_,i)=>{
@@ -362,7 +369,7 @@
       squares[f.move.from].classList.add('error-move');
     }
     $('hint').classList.toggle('on',hint);
-    // Background analysis and square selection must not restart a badge mid-pop.
+    // Preserve a visible annotation when analysis finishes on a different move.
     overlay.style.visibility=selected!==null?'hidden':'visible';
     const end=atEnd()?result:f.result;
     const showMark=(end || (f.move && f.grade)) && prefs.badges && !hint;
@@ -495,12 +502,11 @@
       const height=row.getBoundingClientRect().height;
       const slots=Math.round(countsPanel.clientHeight/height);
       countsPanel.scrollTo({top:top-Math.floor(slots/2)*height,
-        behavior:motion()?'smooth':'instant'});
+        behavior:'instant'});
     }
   }
 
   let previousList,previousFeedback;
-  const displayedGrades=new WeakMap();
   const list=$('moves');
   function revealCurrentMove() {
     const current=list.querySelector('.current');
@@ -525,7 +531,6 @@
     }
     for(const counter of counters) {
       const total=counts[counter.dataset.count]||0;
-      if(!prefs.historyOnly && total>Number(counter.textContent)) pulse(counter);
       if(counter.textContent!==String(total)) {
         counter.textContent=total;
         counter.setAttribute('aria-label',C.color(counter.dataset.count[0])+' '+total);
@@ -538,7 +543,7 @@
       frame.grade ? frame : previous;
     showRating(rated);
     const evaluation=$('evaluation');
-    const shown=view===0 ? {score:0,mate:null} : a;
+    const shown=view===0 && !frame.custom ? {score:0,mate:null} : a;
     const score=shown?.score||0;
     evaluation.classList.toggle('flipped',flipped);
     // Hold the last measured position while the worker catches up. Only move
@@ -552,19 +557,28 @@
       const formatted=wide && shown.mate==null ? (score/100).toFixed(2) : C.scoreText(shown,true);
       if(value.textContent!==formatted && view) pulse(value);
       value.textContent=formatted;
-    } else value.textContent='…';
+    } else {
+      value.textContent='…';
+      if(!view) {
+        evaluation.classList.remove('negative');
+        evaluation.style.setProperty('--share',.5);
+      }
+    }
     const label=frame.result?.winner?C.color(frame.result.winner)+' wins by checkmate':
-      view && !a?'Evaluating':score===0?'Equal position':(score>0?'White':'Black')+' ahead · '+C.scoreText(shown);
+      !shown?'Evaluating':score===0?'Equal position':(score>0?'White':'Black')+' ahead · '+C.scoreText(shown);
     evaluation.title=label;
     evaluation.setAttribute('aria-label','Position evaluation. '+label);
     renderOverlay();
     let html='';
     if(frames.length===1) {
-      html='<div class="empty"><svg viewBox="0 0 44 44" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="34" height="34" rx="6"/><path d="M17 6v32M27 6v32M6 17h32M6 27h32"/><path fill="currentColor" stroke="none" d="M6 17h11v10H6zm21 0h11v10H27zM17 6h10v11H17zm0 21h10v11H17z"/></svg>Make a move to begin</div>';
+      const prompt=result?result.reason:config.startFen?C.color(frame.state.turn)+' to move':'Make a move to begin';
+      html='<div class="empty">'+prompt+'<button data-edit>'+icon('edit')+(config.startFen?'Edit position':'Set up position')+'</button></div>';
     } else {
-      for(let i=1;i<frames.length;i+=2) {
-        html+='<div class="move-row"><span>'+((i+1)/2)+'.</span>';
+      const root=frames[0].state, first=root.turn==='b'?0:1;
+      for(let i=first;i<frames.length;i+=2) {
+        html+='<div class="move-row"><span>'+(root.fullmove+(i-first)/2)+'.</span>';
         for(const j of [i,i+1]) {
+          if(!j) { html+='<span aria-label="Black moves first">…</span>'; continue; }
           const f=frames[j];
           if(!f) break;
           html+='<button data-ply="'+j+'" class="'+(view===j?'current':'')+'" '+(view===j?'aria-current="step" ':'')+'title="'+(f.book||f.grade||'Analyzing')+'">'+
@@ -579,16 +593,8 @@
       const scroll=list.scrollTop;
       list.innerHTML=html;
       list.scrollTop=scroll;
-      for(const cell of list.querySelectorAll('[data-ply]')) {
-        const f=frames[+cell.dataset.ply];
-        if(f.grade && displayedGrades.get(f)!==f.grade) {
-          cell.querySelector('.badge')?.classList.add('appearing');
-          displayedGrades.set(f,f.grade);
-        }
-      }
     }
     const feedback=$('feedback');
-    feedback.hidden=!view && atEnd() && !result;
     let htmlFeedback='';
     const ep=prefs.dots && frame.legal.find(m=>m.enPassant && m.from===selected);
     if(atEnd() && result) {
@@ -609,6 +615,7 @@
       htmlFeedback=badge(f.grade)+'<span>'+f.san+' · '+(f.book||f.grade||'Analyzing…')+'</span>';
       if(corrective && best && prev.analysis.best!==f.uci) htmlFeedback+='<button id="better">Try '+R.san(prev.state,best,prev.legal)+'</button>';
     }
+    feedback.hidden=!htmlFeedback;
     if(previousFeedback!==htmlFeedback) {
       previousFeedback=htmlFeedback;
       feedback.innerHTML=htmlFeedback;
@@ -718,6 +725,7 @@
     if(e.detail===0 && e.target.closest('.sq')) select(+e.target.closest('.sq').dataset.index);
   });
   $('moves').onclick=e=>{
+    if(e.target.closest('[data-edit]')) return openEditor();
     const cell=e.target.closest('[data-ply]');
     if(cell) go(+cell.dataset.ply);
   };
@@ -744,7 +752,7 @@
     }
   };
   window.addEventListener('keydown',e=>{
-    if(modal.open || e.metaKey || e.ctrlKey || e.altKey || press) return;
+    if(editing || modal.open || e.metaKey || e.ctrlKey || e.altKey || press) return;
     if(e.key==='Escape') { hint=false; selected=null; renderBoard(); updateAnalysis(); return; }
     const dir={ArrowUp:-8,ArrowDown:8,ArrowLeft:-1,ArrowRight:1}[e.key];
     if(dir && e.target.closest('.sq')) {
@@ -756,7 +764,7 @@
       squares[focusSquare].focus();
       return;
     }
-    const action={ArrowLeft:'prev',ArrowRight:'next',Home:'first',End:'last',f:'flip',u:'undo',h:'hint'}[e.key];
+    const action={ArrowLeft:'prev',ArrowRight:'next',Home:'first',End:'last',f:'flip',u:'undo',h:'hint',e:'editPosition',r:'restart'}[e.key];
     if(action) { e.preventDefault(); if(!e.repeat || dir) $(action).click(); }
   });
 
@@ -798,8 +806,27 @@
       play(options.find(m=>m.promotion===button.dataset.promotion));
     };
   }
+  function openEditor() {
+    if(editing) return;
+    release();
+    if(modal.open) modal.close();
+    editing=true;
+    clearTimeout(botTimer); botTimer=null;
+    PositionEditor.open({
+      current:showing().state, initial:frames[0].state, flipped, ongoing:frames.length>1 && !result,
+      onCancel() { editing=false; anchor=performance.now(); scheduleBot(); },
+      onPlay(setup) { editing=false; reset(setup); window.scrollTo(0,0); }
+    });
+  }
+  $('editPosition').onclick=openEditor;
+  $('restart').onclick=()=>{
+    if(!config.startFen) return;
+    reset({...config,startFlipped:flipped});
+    window.scrollTo(0,0);
+  };
   function newGame() {
-    const options={...config};
+    const {mode,level,side,time}=config;
+    const options={mode,level,side,time};
     const groups=[
       ['mode','Opponent',[['bot',icon('bot')+'Computer'],['local',icon('people')+'Two players']]],
       ['level','Computer level',[['Easy','Easy'],['Medium','Medium'],['Hard','Hard']]],
@@ -809,7 +836,9 @@
     dialog('New game',groups.map(([key,label,items])=>
       '<div class="field" id="field-'+key+'"><span>'+label+'</span><div class="choices">'+items.map(([v,text])=>
         '<button data-key="'+key+'" data-choice="'+v+'" '+(v===0?'title="Untimed" aria-label="Untimed"':'')+'>'+text+'</button>').join('')+'</div></div>'
-    ).join('')+'<p id="modeNote"></p><button id="start" class="primary">Start game</button>');
+    ).join('')+'<p id="modeNote"></p><button id="start" class="primary">Start game</button>'+
+      '<button id="positionFromNew" class="secondary">'+icon('edit')+'Set up position</button>');
+    $('positionFromNew').onclick=openEditor;
     function update() {
       const local=options.mode==='local';
       $('field-level').hidden=$('field-side').hidden=local;
@@ -838,7 +867,7 @@
     dialog('Settings','<div class="field"><label for="nickname">Player name on this device</label><input id="nickname" maxlength="24" autocomplete="off" placeholder="You"></div>'+
       '<div class="field"><label for="theme">Board color</label><select id="theme"><option value="classic">Classic green</option><option value="sage">Sage</option><option value="coast">Coast</option><option value="walnut">Walnut</option></select></div>'+
       '<div class="field"><label for="bar">Evaluation bar</label><select id="bar"><option value="auto">Auto · top on small screens</option><option value="top">Above the board</option><option value="left">Left of the board</option></select></div>'+
-      [['historyOnly','Expand move history'],['coords','Board coordinates'],['dots','Legal move dots'],['badges','Move ratings on the board'],['motion','Animate pieces, ratings and evaluation']].map(([id,label])=>
+      [['historyOnly','Expand move history'],['coords','Board coordinates'],['dots','Legal move dots'],['badges','Move ratings on the board'],['motion','Animate pieces and evaluation']].map(([id,label])=>
         '<label class="toggle"><input type="checkbox" id="'+id+'" '+((id==='motion'?motion():prefs[id])?'checked':'')+'>'+label+'</label>').join('')+
       '<button id="done" class="primary">Done</button>');
     $('theme').value=prefs.theme;
@@ -901,7 +930,7 @@
     modal.scrollTop=0;
   };
   $('evaluation').onclick=()=>{
-    const frame=showing(), a=frame.analysis, points=view===0?0:a?.score;
+    const frame=showing(), a=frame.analysis, points=view===0 && !frame.custom?0:a?.score;
     const side=points>0?'White':'Black';
     const text=points==null?'Evaluating…':!points?'The position is even.':a.mate===0?side+' has won by checkmate.':
       a.mate!=null?side+' has a forced mate in '+Math.abs(a.mate)+'.':side+' has an estimated advantage of '+(Math.abs(points)/100).toFixed(2)+' pawns.';
@@ -914,6 +943,7 @@
       '<p><strong>Castling</strong> · Move your king two squares toward a rook or select the king and tap that rook. Neither piece can have moved. The path must be clear, and the king cannot be in check or cross or land on an attacked square.</p>'+
       '<p><strong>En passant</strong> · If a pawn advances two squares and lands beside yours, you can capture it on your very next move. For example, after Black plays d7 to d5 beside your pawn on e5, move to d6 (marked e.p.) or tap the pawn on d5. Your king must stay safe. <a href="?practice=en-passant" target="_blank" rel="noopener">Practice en passant</a></p>'+
       '<p><strong>Practice</strong> · The timer starts after White’s first move. Choose ∞ in New game for untimed play. Threefold repetition and the fifty-move rule trigger a draw automatically.</p>'+
+      '<p><strong>Custom positions</strong> · Press E or use the pencil in Move history. Arrange pieces, load a FEN or save a setup in this browser. Press R to restart a custom game.</p>'+
       '<p><strong>Controls</strong> · Use ← and → to review, H for a hint, F to flip and U to undo. Click the evaluation bar or the information icon beside Move ratings for details.</p>'+
       '<button class="primary" id="understood">Got it</button>');
     $('understood').onclick=()=>modal.close();

@@ -40,22 +40,25 @@ globalThis.Rules = (() => {
   function parse(fen) {
     const [position, turn, rights, target, half = '0', full = '1'] = fen.trim().split(/\s+/);
     const ranks = position.split('/');
-    if (ranks.length !== 8 || !/^[wb]$/.test(turn) || !/^(?:-|K?Q?k?q?)$/.test(rights) ||
-        !/^(?:-|[a-h][36])$/.test(target) || !/^\d+$/.test(half) || !/^[1-9]\d*$/.test(full))
-      throw new Error('Invalid FEN');
+    if (ranks.length !== 8) throw new Error('The board needs eight ranks separated by slashes.');
+    if (!/^[wb]$/.test(turn)) throw new Error('Use w or b for the side to move.');
+    if (!/^(?:-|K?Q?k?q?)$/.test(rights)) throw new Error('Use castling rights in KQkq order, or - for none.');
+    if (!/^(?:-|[a-h][36])$/.test(target)) throw new Error('Use an en passant square on rank 3 or 6, or - for none.');
+    if (!/^\d+$/.test(half)) throw new Error('The halfmove clock must be a nonnegative whole number.');
+    if (!/^[1-9]\d*$/.test(full)) throw new Error('The move number must be a positive whole number.');
     const board = [];
     for (const rank of ranks) {
       const start = board.length;
       for (const token of rank) {
         if (colors[token]) board.push(token);
         else if (/^[1-8]$/.test(token)) for (let n = Number(token); n; n--) board.push(null);
-        else throw new Error('Invalid FEN piece');
+        else throw new Error('Use chess piece letters and digits from 1 to 8 on the board.');
       }
-      if (board.length - start !== 8) throw new Error('Invalid FEN rank');
+      if (board.length - start !== 8) throw new Error('Each rank must contain exactly eight squares.');
     }
     const wk = board.indexOf('K'), bk = board.indexOf('k');
     if (wk < 0 || bk < 0 || wk !== board.lastIndexOf('K') || bk !== board.lastIndexOf('k'))
-      throw new Error('Expected a king of each color');
+      throw new Error('Place exactly one white king and one black king.');
     return {board, turn, castle:rightsText.indexOf(rights), ep:index(target), wk, bk,
             halfmove:Number(half), fullmove:Number(full)};
   }
@@ -81,6 +84,73 @@ globalThis.Rules = (() => {
   const fen = s => position(s, false) + ' ' + s.halfmove + ' ' + s.fullmove;
   const key = s => position(s, true);
   const start = () => parse(INITIAL);
+
+  // The editor can grant castling rights when the original squares are occupied.
+  // The usual move generator still checks for blockers and attacks at play time.
+  function castleOptions(board) {
+    let rights = '';
+    if (board[60] === 'K') {
+      if (board[63] === 'R') rights += 'K';
+      if (board[56] === 'R') rights += 'Q';
+    }
+    if (board[4] === 'k') {
+      if (board[7] === 'r') rights += 'k';
+      if (board[0] === 'r') rights += 'q';
+    }
+    return rights;
+  }
+
+  // FEN records the square crossed on the last double step, even if no pawn
+  // can capture there. Rewind the step to rule out pre-existing checks.
+  function epOptions(board, turn) {
+    if (turn !== 'w' && turn !== 'b') return [];
+    const white = turn === 'w', pawn = white ? 'p' : 'P';
+    const king = board.indexOf(white ? 'K' : 'k'), step = white ? 8 : -8;
+    const targets = [];
+    for (let file = 0; file < 8; file++) {
+      const to = (white ? 16 : 40) + file;
+      if (board[to] || board[to-step] || board[to+step] !== pawn) continue;
+      if (king >= 0) {
+        const before = board.slice();
+        before[to+step] = null;
+        before[to-step] = pawn;
+        if (unsafe(before, king, white)) continue;
+      }
+      targets.push(coord(to));
+    }
+    return targets;
+  }
+
+  // Validate a playable setup without demanding a complete game history.
+  // Composed material, check, mate and stalemate are all valid starting boards.
+  function setup(text) {
+    const fields = typeof text === 'string' ? text.trim().split(/\s+/) : [];
+    if (fields.length !== 4 && fields.length !== 6)
+      throw new Error('Enter a FEN with four or six fields.');
+    if (/\d\d/.test(fields[0])) throw new Error('Use one digit for each run of empty squares.');
+    const s = parse(text);
+    if (!Number.isSafeInteger(s.halfmove) || !Number.isSafeInteger(s.fullmove))
+      throw new Error('The move counters are too large.');
+    if (kings[s.wk].includes(s.bk)) throw new Error('The kings cannot be on neighboring squares.');
+    if (s.board.some((p, i) => (i < 8 || i >= 56) && (p === 'P' || p === 'p')))
+      throw new Error('Pawns cannot start on rank 1 or 8.');
+    for (const pawn of ['P','p']) {
+      if (s.board.filter(p => p === pawn).length > 8)
+        throw new Error('Each side can have at most eight pawns.');
+    }
+    const previous = s.turn === 'w' ? 'b' : 'w';
+    if (inCheck(s, previous))
+      throw new Error((previous === 'w' ? 'White' : 'Black') + ' is in check. Change the side to move or adjust the board.');
+    const rights = castleOptions(s.board);
+    if (s.castle && [...fields[2]].some(right => !rights.includes(right)))
+      throw new Error('Castling rights require the king and rook on their starting squares.');
+    if (s.ep !== -1) {
+      if (!epOptions(s.board, s.turn).includes(fields[3]))
+        throw new Error('That en passant square does not match a two-square pawn move.');
+      if (s.halfmove !== 0) throw new Error('En passant requires a halfmove clock of 0.');
+    }
+    return s;
+  }
 
   // Return true if the square is attacked by an opponent of the given side.
   function unsafe(board, square, white) {
@@ -285,5 +355,6 @@ globalThis.Rules = (() => {
     }
     return !canBreak(true) && !canBreak(false);
   }
-  return {start, legal, tactical, hasLegal, play, inCheck, attacked, san, fen, parse, key, insufficient, lockedPawns, coord, index, uci};
+  return {start, legal, tactical, hasLegal, play, inCheck, attacked, san, fen, parse, setup, castleOptions, epOptions,
+          key, insufficient, lockedPawns, coord, index, uci};
 })();

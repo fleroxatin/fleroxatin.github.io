@@ -7,13 +7,15 @@
   <meta name="description" content="Play chess against the computer or a friend on one board. Get a live evaluation and a rating for every move.">
   <title>Knightline · Play chess</title>
   <link rel="icon" href="knight.svg?v=3" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=10">
-  <script defer src="rules.js?v=8"></script>
-  <script defer src="art.js?v=10"></script>
+  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="editor.css?v=11">
+  <script defer src="rules.js?v=11"></script>
+  <script defer src="art.js?v=11"></script>
   <script defer src="openings.js"></script>
   <script defer src="marks.js?v=8"></script>
-  <script defer src="coach.js?v=8"></script>
-  <script defer src="app.js?v=10"></script>
+  <script defer src="coach.js?v=11"></script>
+  <script defer src="editor.js?v=11"></script>
+  <script defer src="app.js?v=11"></script>
 </head>
 <body>
   <h1 class="sr">Knightline</h1>
@@ -52,6 +54,7 @@
         <section class="history" id="history" aria-labelledby="historyTitle">
           <div class="history-head">
             <h2 id="historyTitle" data-icon="history">Move history</h2>
+            <button id="editPosition" class="icon-btn" aria-label="Set up position" title="Set up position (E)" data-icon="edit"></button>
             <button id="copy" class="icon-btn" aria-label="Copy game as PGN" title="Copy game as PGN" data-icon="copy"></button>
             <button id="historyToggle" aria-controls="history" aria-expanded="false" title="Expand move history">Expand</button>
           </div>
@@ -61,6 +64,7 @@
           <div id="moves"></div>
           <div id="feedback" aria-live="polite" hidden></div>
           <div class="playback">
+            <button data-icon="restart" id="restart" title="Restart position (R)" hidden>Restart</button>
             <button data-icon="first" id="first" title="Starting position (Home)" aria-label="Starting position"></button>
             <button data-icon="prev" id="prev" title="Previous move (←)" aria-label="Previous move"></button>
             <button data-icon="next" id="next" title="Next move (→)" aria-label="Next move"></button>
@@ -80,6 +84,7 @@
     <div class="modal-head"><h2 id="dialogTitle"></h2><button id="close" class="icon-btn" data-icon="close" aria-label="Close"></button></div>
     <div id="dialogBody"></div>
   </dialog>
+  <dialog id="positionEditor" aria-labelledby="editorTitle"></dialog>
   <div id="toast" role="status" hidden></div>
   <div class="sr" id="announcement" aria-live="polite"></div>
   <noscript>Enable JavaScript to play chess.</noscript>

@@ -59,7 +59,7 @@
 
   // Shared scratch space is used only during a single static evaluation.
   const white = new Uint8Array(10), black = new Uint8Array(10);
-  const pawns = new Uint8Array(32), rooks = new Uint8Array(32);
+  const pawns = new Uint8Array(32), rooks = new Uint8Array(64);
   const passed = [0, 3, 7, 13, 25, 54, 98, 0];
   function evaluate(s) {
     const b = s.board;
@@ -131,7 +131,9 @@
     }
     phase = Math.min(24, phase);
     const score = Math.round((mg * phase + eg * (24 - phase)) / 24);
-    return (s.turn === 'w' ? score : -score) + 7;
+    // Even a composed board full of queens must rank below a proven mate.
+    const relative = (s.turn === 'w' ? score : -score) + 7;
+    return Math.max(1 - WON, Math.min(WON - 1, relative));
   }
 
   const id = m => (m.from << 6) + m.to;
