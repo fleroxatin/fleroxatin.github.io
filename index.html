@@ -7,13 +7,13 @@
   <meta name="description" content="Play chess against the computer or a friend on one board. Get a live evaluation and a rating for every move.">
   <title>Knightline · Play chess</title>
   <link rel="icon" href="knight.svg?v=3" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
   <script defer src="rules.js?v=8"></script>
-  <script defer src="art.js?v=8"></script>
+  <script defer src="art.js?v=10"></script>
   <script defer src="openings.js"></script>
   <script defer src="marks.js?v=8"></script>
   <script defer src="coach.js?v=8"></script>
-  <script defer src="app.js?v=9"></script>
+  <script defer src="app.js?v=10"></script>
 </head>
 <body>
   <h1 class="sr">Knightline</h1>
@@ -32,7 +32,7 @@
       </div>
       <div class="player" id="bottom"></div>
     </section>
-    <aside aria-label="Game analysis">
+    <aside id="analysis" aria-label="Game analysis">
       <div class="game-actions">
         <button id="newGame" class="primary" data-icon="plus">New game</button>
         <button id="help" class="icon-btn" data-icon="help" aria-label="How to play" title="How to play"></button>
@@ -49,10 +49,14 @@
           <div id="counts" role="list" aria-label="All move ratings" tabindex="0"></div>
           <button id="example" data-icon="next">See an Extinction example</button>
         </section>
-        <section class="history">
+        <section class="history" id="history" aria-labelledby="historyTitle">
           <div class="history-head">
-            <h2 data-icon="history">Move history</h2>
+            <h2 id="historyTitle" data-icon="history">Move history</h2>
             <button id="copy" class="icon-btn" aria-label="Copy game as PGN" title="Copy game as PGN" data-icon="copy"></button>
+            <button id="historyToggle" aria-controls="history" aria-expanded="false" title="Expand move history">Expand</button>
+          </div>
+          <div class="history-columns" aria-hidden="true">
+            <span>#</span><span id="whiteMoves">White</span><span id="blackMoves">Black</span>
           </div>
           <div id="moves"></div>
           <div id="feedback" aria-live="polite" hidden></div>

@@ -190,9 +190,14 @@ h2 .icon { color:var(--mint); width:21px }
   100% { opacity:1; transform:none }
 }
 .history { border-top:1px solid var(--line); min-height:0; flex:1 0 155px; display:flex; flex-direction:column }
-.history-head { justify-content:space-between; padding:0 var(--in); min-height:clamp(40px,6vh,58px) }
-.history-head button { margin-right:-6px }
+.history-head { gap:4px; padding:0 var(--in); min-height:clamp(40px,6vh,58px) }
+.history-head h2 { margin-right:auto }
 .history-head .icon-btn .icon { width:17px }
+#historyToggle { padding:0 9px; height:29px; gap:5px; font-size:12px; font-weight:650; color:#e0dfdd; background:#403f3a; border-radius:6px }
+#historyToggle .icon { width:16px; height:16px; stroke-width:2.4 }
+#historyToggle[aria-expanded="true"] { color:#d0e9ab; background:#3b462e }
+#historyToggle:hover { color:white; background:#52504b }
+.history-columns { display:none }
 #moves { flex:1; background:#292825; overflow:auto; scrollbar-width:thin; scrollbar-color:#4c5054 transparent; overscroll-behavior:contain; min-height:0 }
 .empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; min-height:100%; color:var(--muted); font-size:14px; font-weight:500 }
 .empty svg { width:42px; height:42px; opacity:.48 }
@@ -202,6 +207,34 @@ h2 .icon { color:var(--mint); width:21px }
 .move-row button { height:30px; justify-content:flex-start; padding:0 10px; font-weight:600; border-radius:6px; gap:7px }
 .move-row button.current { background:#3b5148; color:#c0f4ce }
 .move-row .badge,#feedback .badge { --b:18px }
+/* Keep the same board and move buttons when the history fills the sidebar. */
+.history-only :is(.game-actions,.ratings,.controls) { display:none }
+.history-only .history { border-top:0; --columns:12% repeat(2,minmax(0,1fr)) }
+.history-only .history-head { min-height:54px; border-bottom:1px solid var(--line) }
+.history-only .history-columns,.history-only .move-row {
+  display:grid; grid-template-columns:var(--columns); align-items:center; gap:4px; padding:3px 9px;
+}
+.history-only .history-columns {
+  flex:none; height:38px; color:#ceccc7; background:#211f1d;
+  font-weight:600; font-size:13px; border-bottom:1px solid #ffffff08;
+}
+.history-columns span { display:flex; align-items:center; gap:6px; padding-left:8px }
+.history-columns span:first-child { padding:0; justify-content:center; color:#918f8a }
+.history-columns .piece { width:21px; height:21px; stroke-width:4px }
+.history-columns .ebony { fill:#6f6d69; stroke:#aaa8a5 }
+.history-only .move-row:nth-child(even) { background:#ffffff06 }
+.history-only .move-row button { min-width:0; height:35px; font-size:16px; gap:8px }
+.history-only .move-row .badge { --b:22px }
+.history-only .move-row button.current { background:#455538; color:#e1f6c4 }
+.history-only .move-row button:focus-visible { outline-offset:-2px }
+.history-only .playback { border-top:1px solid var(--line) }
+.history-only .empty svg { display:block }
+@media (min-width:861px) {
+  aside.history-only {
+    flex:none;
+    width:clamp(var(--side),calc(var(--side) + (100vw - var(--width)) / 2 - var(--pad)),540px);
+  }
+}
 #feedback { display:flex; align-items:center; font-size:13px; gap:7px; min-height:38px; padding-inline:var(--in); font-weight:600; border-bottom:1px solid #ffffff0b }
 #feedback span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #feedback button { margin-left:auto; color:var(--mint); padding:6px; flex:none }
@@ -281,6 +314,8 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--mint) }
   #example { height:44px }
   .ratings-head { height:53px }
   .history { flex:none; height:264px }
+  .history-only .history { height:clamp(390px,78svh,820px) }
+  .history-only #moves { overscroll-behavior:auto }
   .history-head { min-height:47px }
   .player-info { gap:7px; row-gap:1px }
   .player-info strong { font-size:clamp(15px,2.4vw,17px) }
@@ -308,6 +343,11 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--mint) }
 @media (max-width:360px) {
   .clock .icon { display:none }
   .clock { min-width:66px }
+  .history-head { padding-inline:10px; gap:2px }
+  .history-head h2 { font-size:15px; gap:6px }
+  .history-head h2 .icon { width:17px }
+  #historyToggle { padding:0 7px; gap:4px }
+  .history-only .move-row button { font-size:15px; padding-inline:5px; gap:5px }
 }
 @media (min-width:861px) {
   :root:has(#lesson:not([hidden])) { --head:29px }

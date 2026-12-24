@@ -8,7 +8,7 @@
   const storageKey='knightline.game.v1', prefKey='knightline.prefs.v1';
   const practice=new URLSearchParams(location.search).get('practice')==='en-passant';
   const defaults={mode:'bot',level:'Medium',side:'w',time:0};
-  const prefs={theme:'classic',bar:'auto',coords:true,dots:true,badges:true,motion:null,nickname:''};
+  const prefs={theme:'classic',bar:'auto',coords:true,dots:true,badges:true,motion:null,nickname:'',historyOnly:false};
   const read=key=>{try {return JSON.parse(localStorage.getItem(key))} catch {return null}};
   const write=(key,value)=>{try {localStorage.setItem(key,JSON.stringify(value))} catch {}};
   Object.assign(prefs,read(prefKey));
@@ -430,6 +430,25 @@
 
   $('whiteIcon').innerHTML=piece('P');
   $('blackIcon').innerHTML=piece('p');
+  $('whiteMoves').insertAdjacentHTML('afterbegin',piece('P'));
+  $('blackMoves').insertAdjacentHTML('afterbegin',piece('p'));
+  const historyToggle=$('historyToggle');
+  function applyHistoryLayout() {
+    const expanded=prefs.historyOnly;
+    $('analysis').classList.toggle('history-only',expanded);
+    historyToggle.setAttribute('aria-expanded',String(expanded));
+    historyToggle.innerHTML=expanded?icon('restore')+'Restore':icon('expand')+'Expand';
+    historyToggle.title=expanded?'Restore all panels':'Expand move history';
+  }
+  applyHistoryLayout();
+  historyToggle.onclick=()=>{
+    prefs.historyOnly=!prefs.historyOnly;
+    if(!practice) write(prefKey,prefs);
+    applyHistoryLayout();
+    if(!prefs.historyOnly) fitRatings();
+    updateAnalysis();
+    if(narrow.matches) historyToggle.scrollIntoView({block:'nearest'});
+  };
   const countsPanel=$('counts');
   countsPanel.innerHTML=C.order.map(label=>
     '<div class="rating-row" role="listitem" title="'+C.ratings[label][2]+'">'+badge(label)+
@@ -442,6 +461,7 @@
   // reserve space for a scrollbar. Fit whole rows within the desktop panel.
   const ratingsHost=countsPanel.parentElement;
   function fitRatings() {
+    if(prefs.historyOnly) return;
     const width=countsPanel.offsetWidth-countsPanel.clientWidth;
     ratingsHost.style.setProperty('--gutter',width+'px');
     if(narrow.matches) {
@@ -457,6 +477,7 @@
   fitRatings();
   new ResizeObserver(fitRatings).observe(countsPanel);
   function showRating(frame) {
+    if(prefs.historyOnly) return;
     const id=frame?.grade && C.other(frame.state.turn)+frame.grade;
     const cell=counters.find(el=>el.dataset.count===id);
     if(lastMarkedCell===cell) return;
@@ -480,6 +501,15 @@
 
   let previousList,previousFeedback;
   const displayedGrades=new WeakMap();
+  const list=$('moves');
+  function revealCurrentMove() {
+    const current=list.querySelector('.current');
+    if(!current) { list.scrollTop=0; return; }
+    const r=current.parentElement.getBoundingClientRect(), box=list.getBoundingClientRect();
+    if(r.bottom>box.bottom) list.scrollTop+=r.bottom-box.bottom;
+    else if(r.top<box.top) list.scrollTop+=r.top-box.top;
+  }
+  new ResizeObserver(revealCurrentMove).observe(list);
   function pulse(el) {
     if(motion()) el.animate([
       {scale:'1',opacity:.65},{scale:'1.16',opacity:1,offset:.36},{scale:'1',opacity:1}
@@ -495,7 +525,7 @@
     }
     for(const counter of counters) {
       const total=counts[counter.dataset.count]||0;
-      if(total>Number(counter.textContent)) pulse(counter);
+      if(!prefs.historyOnly && total>Number(counter.textContent)) pulse(counter);
       if(counter.textContent!==String(total)) {
         counter.textContent=total;
         counter.setAttribute('aria-label',C.color(counter.dataset.count[0])+' '+total);
@@ -528,7 +558,6 @@
     evaluation.title=label;
     evaluation.setAttribute('aria-label','Position evaluation. '+label);
     renderOverlay();
-    const list=$('moves');
     let html='';
     if(frames.length===1) {
       html='<div class="empty"><svg viewBox="0 0 44 44" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="34" height="34" rx="6"/><path d="M17 6v32M27 6v32M6 17h32M6 27h32"/><path fill="currentColor" stroke="none" d="M6 17h11v10H6zm21 0h11v10H27zM17 6h10v11H17zm0 21h10v11H17z"/></svg>Make a move to begin</div>';
@@ -538,12 +567,13 @@
         for(const j of [i,i+1]) {
           const f=frames[j];
           if(!f) break;
-          html+='<button data-ply="'+j+'" class="'+(view===j?'current':'')+'" title="'+(f.book||f.grade||'Analyzing')+'">'+
+          html+='<button data-ply="'+j+'" class="'+(view===j?'current':'')+'" '+(view===j?'aria-current="step" ':'')+'title="'+(f.book||f.grade||'Analyzing')+'">'+
             f.san+(f.grade?badge(f.grade,f.result?.winner):'<span class="pending">…</span>')+'</button>';
         }
         html+='</div>';
       }
     }
+    const changedMove=list.querySelector('.current')?.dataset.ply!==String(view);
     if(previousList!==html) {
       previousList=html;
       const scroll=list.scrollTop;
@@ -557,12 +587,6 @@
         }
       }
     }
-    const current=list.querySelector('.current');
-    if(current) {
-      const r=current.getBoundingClientRect(), box=list.getBoundingClientRect();
-      if(r.bottom>box.bottom) list.scrollTop+=r.bottom-box.bottom+3;
-      if(r.top<box.top) list.scrollTop+=r.top-box.top-3;
-    } else list.scrollTop=0;
     const feedback=$('feedback');
     feedback.hidden=!view && atEnd() && !result;
     let htmlFeedback='';
@@ -589,6 +613,7 @@
       previousFeedback=htmlFeedback;
       feedback.innerHTML=htmlFeedback;
     }
+    if(changedMove) revealCurrentMove();
     if($('live')) $('live').onclick=()=>go(frames.length-1);
     if($('better')) $('better').onclick=()=>{
       go(view-(botSide() && frame.state.turn===config.side && view>1?2:1));
@@ -813,7 +838,7 @@
     dialog('Settings','<div class="field"><label for="nickname">Player name on this device</label><input id="nickname" maxlength="24" autocomplete="off" placeholder="You"></div>'+
       '<div class="field"><label for="theme">Board color</label><select id="theme"><option value="classic">Classic green</option><option value="sage">Sage</option><option value="coast">Coast</option><option value="walnut">Walnut</option></select></div>'+
       '<div class="field"><label for="bar">Evaluation bar</label><select id="bar"><option value="auto">Auto · top on small screens</option><option value="top">Above the board</option><option value="left">Left of the board</option></select></div>'+
-      [['coords','Board coordinates'],['dots','Legal move dots'],['badges','Move ratings on the board'],['motion','Animate pieces, ratings and evaluation']].map(([id,label])=>
+      [['historyOnly','Expand move history'],['coords','Board coordinates'],['dots','Legal move dots'],['badges','Move ratings on the board'],['motion','Animate pieces, ratings and evaluation']].map(([id,label])=>
         '<label class="toggle"><input type="checkbox" id="'+id+'" '+((id==='motion'?motion():prefs[id])?'checked':'')+'>'+label+'</label>').join('')+
       '<button id="done" class="primary">Done</button>');
     $('theme').value=prefs.theme;
@@ -823,6 +848,7 @@
       prefs[el.id]=el.type==='checkbox'?el.checked:el.value;
       if(el.id==='nickname') { prefs.nickname=cleanName(el.value); renderPlayers(); }
       if(el.id==='motion') applyMotion();
+      if(el.id==='historyOnly') applyHistoryLayout();
       document.documentElement.dataset.theme=prefs.theme;
       if(!practice) write(prefKey,prefs);
       renderBoard(); placeBar();
